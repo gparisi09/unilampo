@@ -25,6 +25,11 @@
   [headers.values]
     Cache-Control = "no-cache"
 
+[[redirects]]
+  from = "/privacy"
+  to = "/privacy.html"
+  status = 200
+
 # Pannello del titolare: indirizzo /pannello, non indicizzato e senza link dall'app.
 [[redirects]]
   from = "/pannello"
