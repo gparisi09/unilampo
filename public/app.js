@@ -123,6 +123,7 @@ function boxPiano(m) {
   if (p.qs.length >= 10 && (!p.daLeggere.length || (p.gg !== null && p.gg <= 7))) cose.push('<button class="todo" data-sim2><i>⏱️</i><span><b>Simulazione d\'esame</b><small>' + Math.min(30, p.qs.length) + ' domande a tempo, voto in trentesimi</small></span><em>→</em></button>');
   else if (p.qs.length) cose.push('<button class="todo" data-test2><i>✅</i><span><b>Test veloce</b><small>15 domande, prima quelle che sai meno</small></span><em>→</em></button>');
   if (!cose.length) cose.push('<span class="note">Carica il primo PDF: qui comparirà cosa fare ogni giorno.</span>');
+  cose.push('<button class="linkap" data-prom style="align-self:flex-start">' + (S.promemoria && S.promemoria.on ? '🔔 Promemoria alle ' + S.promemoria.ora + ' · cambia' : '🔔 Ricordamelo ogni giorno') + '</button>');
   h += cose.join('');
   if (p.caps.length || p.qs.length) h += '<div class="pronta">' +
     (p.caps.length ? '<div><span>Capitoli studiati</span><b>' + (p.caps.length - p.daLeggere.length) + ' / ' + p.caps.length + '</b><div class="bar"><i style="width:' + Math.round((p.caps.length - p.daLeggere.length) / p.caps.length * 100) + '%"></i></div></div>' : '') +
@@ -131,6 +132,8 @@ function boxPiano(m) {
 }
 function legaPiano(v, m) {
   var e = v.querySelector('[data-esame]'); if (e) e.onclick = function () { schedaEsame(m); };
+  var pm = v.querySelector('[data-prom]'); if (pm) pm.onclick = schedaPromemoria;
+  setTimeout(aggiornaRiassunto, 0);
   var l = v.querySelector('[data-leggi]'); if (l) l.onclick = function () { var q = l.dataset.leggi.split(':'); mostra('dispensa', q[0]); setTimeout(function () { var x = $('cap' + q[1]); if (x) x.scrollIntoView({ block: 'start' }); }, 80); };
   var r = v.querySelector('[data-rip2]'); if (r) r.onclick = function () { avviaTest({ tipo: 'ripasso', mid: m.id }); };
   var s = v.querySelector('[data-sim2]'); if (s) s.onclick = function () { avviaTest({ tipo: 'simulazione', mid: m.id }); };
@@ -372,6 +375,187 @@ function apriLinkCondiviso(sid) {
   }).catch(function () { toast('Questo link non è più attivo.'); });
 }
 
+// ---------- FOTO degli appunti ----------
+// Le foto si rimpiccioliscono sul telefono (lato lungo 1600 px), si caricano una alla volta e il server le legge in background.
+function rimpicciolisci(file) {
+  return new Promise(function (ok, ko) {
+    var url = URL.createObjectURL(file), im = new Image();
+    im.onload = function () {
+      var k = Math.min(1, 1600 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      ok(c.toDataURL('image/jpeg', 0.82));
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); ko(new Error('foto')); };
+    im.src = url;
+  });
+}
+var FOTO = null;
+function nuoveFoto(m, files) {
+  if (!AI.accesa) return toast(PAUSA);
+  if (!FOTO || FOTO.mid !== m.id) FOTO = { mid: m.id, lotto: 'f' + Math.random().toString(36).slice(2, 12), foto: [] };
+  var lista = Array.prototype.slice.call(files || []).filter(function (f) { return /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name); });
+  if (FOTO.foto.length + lista.length > 30) { toast('Massimo 30 foto per volta.'); lista = lista.slice(0, 30 - FOTO.foto.length); }
+  Promise.all(lista.map(rimpicciolisci)).then(function (imgs) { imgs.forEach(function (d) { FOTO.foto.push({ dato: d, stato: 'nuova' }); }); schedaFoto(m); })
+    .catch(function () { toast('Non riesco ad aprire una delle foto.'); schedaFoto(m); });
+}
+function schedaFoto(m) {
+  var F = FOTO; if (!F) return;
+  var dub = F.foto.map(function (f, i) { return f.stato === 'letta' && !f.leggibile ? i : -1; }).filter(function (i) { return i >= 0; });
+  var inLettura = F.foto.some(function (f) { return f.stato === 'invio' || f.stato === 'lettura'; });
+  var tutte = F.foto.length && F.foto.every(function (f) { return f.stato === 'letta'; });
+  sheet('<span class="lab">Foto degli appunti · ' + esc(m.nome) + '</span><h2 style="font-size:22px">' + (tutte ? 'Ho letto ' + F.foto.length + (F.foto.length === 1 ? ' foto' : ' foto') : F.foto.length + (F.foto.length === 1 ? ' foto' : ' foto') + ' pronte da leggere') + '</h2>' +
+    '<div class="thumbs">' + F.foto.map(function (f, i) { var cl = f.stato === 'letta' ? (f.leggibile ? 'ok' : 'dub') : f.stato === 'nuova' ? '' : 'w'; return '<div class="th"><img src="' + f.dato + '" alt="Foto ' + (i + 1) + '"><span class="n">' + (i + 1) + '</span>' + (cl ? '<span class="st ' + cl + '">' + (cl === 'ok' ? '✓' : cl === 'dub' ? '!' : '…') + '</span>' : '') + (f.stato === 'nuova' ? '<button class="x" data-via="' + i + '" aria-label="Togli la foto ' + (i + 1) + '">×</button>' : '') + '</div>'; }).join('') +
+    (F.foto.length < 30 && !inLettura ? '<label class="th piu"><input type="file" accept="image/*" multiple id="fo-piu" hidden>+</label>' : '') + '</div>' +
+    '<span class="note">Appunti a mano, quaderni, slide, pagine di libro. Una pagina per foto, dritta e con buona luce.</span>' +
+    dub.map(function (i) { return '<div class="cop wa"><b>La foto ' + (i + 1) + ' si legge male</b><span>' + esc(F.foto[i].nota || 'Il testo non si legge bene') + ': rifalla più vicina e con più luce, così non perdi niente.</span><label class="btn v small" style="align-self:flex-start">Rifai la foto ' + (i + 1) + '<input type="file" accept="image/*" data-rifai="' + i + '" hidden></label></div>'; }).join('') +
+    (inLettura ? '<div class="attesa"><span class="spin"></span>Leggo le foto… ' + F.foto.filter(function (f) { return f.stato === 'letta'; }).length + ' di ' + F.foto.length + '</div>' :
+      tutte ? '<button class="btn" id="fo-ok">' + (dub.length ? 'Continua lo stesso' : 'Continua') + '</button>' : '<button class="btn" id="fo-leggi"' + (F.foto.length ? '' : ' disabled') + '>Leggi le ' + F.foto.length + ' foto e continua</button>') +
+    '<button class="btn ghost" data-close style="color:var(--blu2)">' + (inLettura ? 'Chiudi: continuo da solo' : 'Annulla') + '</button>', function (r) {
+    r.querySelector('[data-close]').onclick = function () { chiudiSheet(); if (!inLettura && !tutte) FOTO = null; };
+    var piu = $('fo-piu'); if (piu) piu.onchange = function (e) { nuoveFoto(m, e.target.files); };
+    r.querySelectorAll('[data-via]').forEach(function (b) { b.onclick = function () { F.foto.splice(+b.dataset.via, 1); schedaFoto(m); }; });
+    r.querySelectorAll('[data-rifai]').forEach(function (inp) { inp.onchange = function (e) { var i = +inp.dataset.rifai, f = e.target.files[0]; if (!f) return; rimpicciolisci(f).then(function (d) { F.foto[i] = { dato: d, stato: 'nuova' }; leggiFoto(m, [i]); }); }; });
+    var lg = $('fo-leggi'); if (lg) lg.onclick = function () { leggiFoto(m, F.foto.map(function (f, i) { return f.stato === 'letta' ? -1 : i; }).filter(function (i) { return i >= 0; })); };
+    var ok = $('fo-ok'); if (ok) ok.onclick = function () {
+      var testo = F.foto.map(function (f, i) { return '[[PAGINA ' + (i + 1) + ']]\n' + (f.testo || ''); }).join('\n\n'), n = F.foto.length;
+      if (testo.replace(/\[\[PAGINA \d+\]\]/g, '').trim().length < 200) return toast('Nelle foto c\'è troppo poco testo.');
+      var dopo = F.dopo; chiudiSheet(); FOTO = null;
+      if (dopo) return dopo(testo, n);
+      setTimeout(function () { scegliParti(n + (n === 1 ? ' foto' : ' foto'), function (p) { nuovoCaricamento(m, testo, '', 'Foto degli appunti (' + n + ')', p); }, n); }, 250);
+    };
+  });
+}
+function leggiFoto(m, quali) {
+  var F = FOTO; if (!F || !quali.length) return;
+  quali.forEach(function (i) { F.foto[i].stato = 'invio'; }); schedaFoto(m);
+  // carico una foto alla volta (piccole richieste), poi il server le legge tutte insieme
+  var p = Promise.resolve();
+  quali.forEach(function (i) { p = p.then(function () { return api('/api/foto', { uid: S.uid, lotto: F.lotto, n: i + 1, img: F.foto[i].dato }).then(function () { F.foto[i].stato = 'lettura'; }); }); });
+  p.then(function () {
+    return fetch('/api/foto-leggi', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uid: S.uid, lotto: F.lotto, quali: quali.map(function (i) { return i + 1; }) }) });
+  }).then(function () { seguiFoto(m, 0); })
+    .catch(function (e) { quali.forEach(function (i) { if (F.foto[i].stato !== 'letta') F.foto[i].stato = 'nuova'; }); schedaFoto(m); toast(e && (e.error === 'spenta' || e.error === 'tetto') ? PAUSA : 'Non riesco a caricare le foto: controlla la connessione e riprova.'); });
+}
+function seguiFoto(m, giri) {
+  var F = FOTO; if (!F) return;
+  api('/api/foto?uid=' + S.uid + '&lotto=' + F.lotto + '&totale=' + F.foto.length).then(function (x) {
+    if (FOTO !== F) return;
+    var cambiato = false;
+    x.pagine.forEach(function (p) { var f = F.foto[p.n - 1]; if (f && p.fatto && f.stato === 'lettura') { cambiato = true; if (p.errore === 'tetto') { f.stato = 'nuova'; toast(PAUSA); return; } f.stato = 'letta'; f.testo = p.testo; f.leggibile = p.leggibile && !p.errore; f.nota = p.nota; } });
+    var aperta = document.querySelector('.sheet .thumbs');
+    if (cambiato && aperta) schedaFoto(m);
+    if (F.foto.some(function (f) { return f.stato === 'lettura'; }) && giri < 120) setTimeout(function () { seguiFoto(m, giri + 1); }, 2500);
+    else if (!aperta) { toast('Foto lette: tocca «Foto» per continuare.'); }
+  }).catch(function () { if (giri < 120) setTimeout(function () { seguiFoto(m, giri + 1); }, 4000); });
+}
+
+// ---------- ACCESSO CON GOOGLE ----------
+// Attivo solo quando sul server c'è GOOGLE_CLIENT_ID. Collega l'account Google al codice dei dati.
+function caricaGoogle() {
+  if (!AI.google) return Promise.reject(new Error('off'));
+  if (window.google && google.accounts && google.accounts.id) return Promise.resolve();
+  if (caricaGoogle.p) return caricaGoogle.p;
+  caricaGoogle.p = new Promise(function (ok, ko) { var s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = function () { ok(); }; s.onerror = function () { caricaGoogle.p = null; ko(new Error('rete')); }; document.head.appendChild(s); });
+  return caricaGoogle.p;
+}
+function schedaAccount() {
+  if (S.account) {
+    return sheet('<span class="lab">Il tuo account</span><h2 style="font-size:22px">Sei dentro con Google</h2><span style="font-size:14.5px"><b>' + esc(S.account.email) + '</b><br>Su un altro telefono basta «Accedi con Google» con questo account e ritrovi materie, dispense, risposte e gruppi.</span><button class="btn ghost" id="ac-esci" style="color:var(--kob)">Esci da questo telefono</button><button class="btn ghost" data-close style="color:var(--blu2)">Chiudi</button>', function (r) {
+      r.querySelector('[data-close]').onclick = chiudiSheet;
+      $('ac-esci').onclick = function () { if (!confirm('Uscire? Su questo telefono riparti vuota; i tuoi dati restano nel tuo account Google.')) return; try { google.accounts.id.disableAutoSelect(); } catch (e) {} usaCodiceNuovo(); };
+    });
+  }
+  sheet('<span class="lab">Non perdere i tuoi progressi</span><h2 style="font-size:23px">Entra con Google</h2><span style="font-size:14.5px">Cambi telefono o lo perdi? Rientri con il tuo account Google e ritrovi materie, dispense, risposte e gruppi. Niente password nuove da ricordare.</span><div id="g-btn" style="display:flex;justify-content:center;min-height:44px"><span class="spin"></span></div><span class="note">Tutto quello che hai già fatto su questo telefono resta e viene collegato al tuo account. Salviamo solo la tua email, per riconoscerti.</span><button class="btn ghost" data-close style="color:var(--blu2)">Non ora</button>', function (r) {
+    r.querySelector('[data-close]').onclick = chiudiSheet;
+    caricaGoogle().then(function () {
+      google.accounts.id.initialize({ client_id: AI.google, callback: accessoGoogle, auto_select: false, cancel_on_tap_outside: true, use_fedcm_for_prompt: true });
+      var b = $('g-btn'); if (!b) return; b.innerHTML = '';
+      google.accounts.id.renderButton(b, { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'continue_with', locale: 'it', width: 280 });
+    }).catch(function () { var b = $('g-btn'); if (b) b.innerHTML = '<span class="note">Non riesco a caricare Google: controlla la connessione e riprova.</span>'; });
+  });
+}
+function accessoGoogle(risp) {
+  api('/api/accesso', { uid: S.uid, credential: risp.credential }).then(function (x) {
+    if (!x.cambia) { S.account = { email: x.email }; if (!S.nome && x.nome) S.nome = x.nome; salva(); chiudiSheet(); toast('Fatto: i tuoi dati sono collegati a ' + x.email); rerender(); return; }
+    // l'account era già collegato a un altro codice: carico quei dati
+    var qui = (S.caricamenti || []).length + (S.materie || []).length;
+    if (qui && !confirm('Con questo account Google hai già dei dati salvati. Li apro qui? Quello che hai fatto su questo telefono resta sul codice ' + S.uid + '.')) return;
+    api('/api/dati?uid=' + x.uid).then(function (d) {
+      S = d.data || { uid: x.uid, materie: [], caricamenti: [], risposte: {}, orali: [] }; S.uid = x.uid; S.account = { email: x.email };
+      JOBS = {}; SEGUO = {}; salva(); chiudiSheet(); toast('Bentornata: dati caricati');
+      S.caricamenti.forEach(function (k) { dispCarica(k.id).then(function () { if (cur.view === 'studia') rerender(); }); }); mostra('studia');
+    });
+  }).catch(function () { toast('Accesso non riuscito: riprova.'); });
+}
+
+// ---------- PROMEMORIA giornaliero ----------
+var GIORNI_SETT = [[1, 'lun'], [2, 'mar'], [3, 'mer'], [4, 'gio'], [5, 'ven'], [6, 'sab'], [0, 'dom']];
+function aggiornaRiassunto() { // cosa c'è da fare per materia: lo usa il promemoria sul server
+  var r = (S.materie || []).map(function (m) { var p = piano(m); return { nome: m.nome, esame: m.esame || null, daLeggere: p.daLeggere.length, due: p.due.length }; });
+  if (JSON.stringify(r) !== JSON.stringify(S.riassunto || [])) { S.riassunto = r; salva(); }
+}
+function schedaPromemoria() {
+  var P = S.promemoria || { on: true, ora: '18:30', giorni: [1, 2, 3, 4, 5] }, ore = [];
+  for (var h = 6; h <= 23; h++) for (var q = 0; q < 60; q += 15) ore.push(String(h).padStart(2, '0') + ':' + String(q).padStart(2, '0'));
+  var sel = (P.giorni || []).slice();
+  sheet('<span class="lab">Promemoria giornaliero</span><h2 style="font-size:22px">Ricordamelo ogni giorno</h2><span style="font-size:14px">All\'ora che scegli ti arriva una notifica con quello che hai da fare oggi: capitoli da studiare e domande da ripassare. Se non c\'è niente da fare, non arriva.</span>' +
+    '<div class="field"><label for="pr-ora">Ora</label><select id="pr-ora" class="in">' + ore.map(function (o) { return '<option' + (o === P.ora ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select></div>' +
+    '<span class="lab">Giorni</span><div class="chips" id="pr-g">' + GIORNI_SETT.map(function (g) { return '<button type="button" data-g="' + g[0] + '" class="' + (sel.indexOf(g[0]) >= 0 ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>' +
+    '<button class="btn" id="pr-ok">' + (S.promemoria && S.promemoria.on ? 'Salva' : 'Attiva il promemoria') + '</button>' + (S.promemoria && S.promemoria.on ? '<button class="btn ghost" id="pr-off" style="color:var(--kob)">Spegni il promemoria</button>' : '') +
+    '<button class="btn ghost" data-close style="color:var(--blu2)">Annulla</button>', function (r) {
+    r.querySelector('[data-close]').onclick = chiudiSheet;
+    r.querySelectorAll('[data-g]').forEach(function (b) { b.onclick = function () { var g = +b.dataset.g, i = sel.indexOf(g); if (i >= 0) sel.splice(i, 1); else sel.push(g); b.classList.toggle('on', i < 0); }; });
+    var off = $('pr-off'); if (off) off.onclick = function () { S.promemoria = Object.assign({}, S.promemoria, { on: false }); salva(); chiudiSheet(); toast('Promemoria spento'); rerender(); };
+    $('pr-ok').onclick = function () {
+      if (!sel.length) return toast('Scegli almeno un giorno.');
+      var salvaP = function () { S.promemoria = { on: true, ora: $('pr-ora').value, giorni: sel }; aggiornaRiassunto(); salva(); chiudiSheet(); toast('Promemoria attivo alle ' + S.promemoria.ora); rerender(); };
+      var st = statoNotifiche();
+      if (st === 'attive') return salvaP();
+      if (st === 'da-attivare') return Notification.requestPermission().then(function (p) { if (p !== 'granted') return toast('Senza notifiche il promemoria non può arrivare: attivale dalle impostazioni.'); return iscrivi().then(function () { S.notifiche = true; salvaP(); }); }).catch(function () { toast('Non riesco ad attivare le notifiche.'); });
+      if (st === 'installa') return toast('Per ricevere il promemoria aggiungi prima UniLampo alla schermata Home.');
+      toast('Le notifiche sono bloccate: attivale dalle impostazioni del telefono.');
+    };
+  });
+}
+
+// ---------- TRACCE D'ESAME del prof ----------
+var TRACCE = {};
+function caricaTracce(mid) { return api('/api/tracce?uid=' + S.uid + '&mid=' + mid).then(function (x) { TRACCE[mid] = x; return x; }); }
+function boxTracce(m) {
+  var x = TRACCE[m.id];
+  if (!x) { caricaTracce(m.id).then(function () { if (cur.view === 'test') rerender(); }).catch(function () {}); return ''; }
+  var lav = x.lavoro && !x.lavoro.fine && !x.lavoro.errore && Date.now() - (x.lavoro.inizio || 0) < 600000, h = '<div class="sez">Tracce del prof</div><div class="card" style="gap:10px">';
+  if (!x.tracce.length) h += '<b style="font-size:17px;font-family:\'Bricolage Grotesque\'">Allenati sullo stile del tuo prof</b><span style="font-size:14px">Carica gli esami degli anni passati (PDF o foto): capisco come chiede il professore e preparo una simulazione nel suo stile, con domande nuove prese dalle tue dispense.</span>';
+  h += x.tracce.map(function (t) { return '<div class="tr2"><span class="pdf">ESAME</span><span style="flex:1"><b style="font-size:14px">' + esc(t.titolo) + '</b><br><span class="note">caricata ' + giornoIt(t.data) + '</span></span><button class="linkap" data-tvia="' + t.id + '" style="color:var(--kob)">togli</button></div>'; }).join('');
+  h += '<div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn ghost small" style="color:var(--blu)">+ PDF<input type="file" accept=".pdf,application/pdf" id="tr-pdf" hidden></label><label class="btn ghost small" style="color:var(--blu)">+ Foto<input type="file" accept="image/*" multiple id="tr-foto" hidden></label></div>';
+  if (x.sim) h += '<div class="box rem"><span class="t">Cosa ho capito del tuo prof</span>' + esc(x.sim.stile) + (x.sim.temi && x.sim.temi.length ? '<br><b style="font-size:13px">Chiede spesso:</b> ' + x.sim.temi.map(esc).join(' · ') : '') + '</div><button class="btn" data-prof>Simulazione stile prof · ' + x.sim.domande.length + ' domande</button>';
+  if (lav) h += '<div class="attesa"><span class="spin"></span>Studio le tracce e preparo le domande… (circa 1 minuto)</div>';
+  else if (x.tracce.length) h += '<button class="btn ' + (x.sim ? 'ghost small" style="color:var(--blu)' : '"') + ' data-tprep>' + (x.sim ? 'Rifai la simulazione con le tracce nuove' : 'Prepara la simulazione stile prof') + '</button>' + (x.lavoro && x.lavoro.errore ? '<span class="note" style="color:var(--kob)">L\'ultima preparazione non è riuscita: riprova.</span>' : '');
+  return h + '</div>';
+}
+function legaTracce(v, m) {
+  var pdf = v.querySelector('#tr-pdf'); if (pdf) pdf.onchange = function (e) { var f = e.target.files[0]; if (!f) return; leggiFile(f).then(function (r) { salvaTraccia(m, r.testo, f.name.replace(/\.[a-z0-9]+$/i, '')); }).catch(function () { toast('Non riesco a leggere il PDF.'); }); };
+  var fo = v.querySelector('#tr-foto'); if (fo) fo.onchange = function (e) { FOTO = null; nuoveFoto(m, e.target.files); if (FOTO) FOTO.dopo = function (testo, n) { salvaTraccia(m, testo, 'Traccia da ' + n + ' foto'); }; };
+  v.querySelectorAll('[data-tvia]').forEach(function (b) { b.onclick = function () { if (!confirm('Togliere questa traccia?')) return; api('/api/tracce', { azione: 'via', uid: S.uid, mid: m.id, id: b.dataset.tvia }).then(function () { return caricaTracce(m.id); }).then(rerender); }; });
+  var pr = v.querySelector('[data-tprep]'); if (pr) pr.onclick = function () { preparaTracce(m); };
+  var pf = v.querySelector('[data-prof]'); if (pf) pf.onclick = function () { avviaTest({ tipo: 'prof', mid: m.id }); };
+}
+function salvaTraccia(m, testo, titolo) {
+  api('/api/tracce', { azione: 'aggiungi', uid: S.uid, mid: m.id, testo: testo, titolo: titolo }).then(function () { toast('Traccia aggiunta'); return caricaTracce(m.id); }).then(function () { mostra('test'); })
+    .catch(function (e) { toast(e && e.error === 'corto' ? 'Nella traccia c\'è troppo poco testo.' : 'Non riesco a salvare la traccia.'); });
+}
+function preparaTracce(m) {
+  if (!AI.accesa) return toast(PAUSA);
+  var cids = carDi(m.id).filter(function (c) { return c.stato === 'pronta'; }).map(function (c) { return c.id; });
+  if (!cids.length) return toast('Prima prepara almeno una dispensa di questa materia.');
+  api('/api/tracce', { azione: 'prepara', uid: S.uid, mid: m.id, materia: m.nome, cids: cids }).then(function () {
+    TRACCE[m.id].lavoro = { inizio: Date.now(), fine: false }; rerender();
+    var giro = function (k) { caricaTracce(m.id).then(function (x) { if (cur.view === 'test') rerender(); if (x.lavoro && !x.lavoro.fine && !x.lavoro.errore && k < 60) setTimeout(function () { giro(k + 1); }, 4000); else if (x.sim && x.lavoro && x.lavoro.fine) toast('Simulazione stile prof pronta'); }); };
+    setTimeout(function () { giro(0); }, 5000);
+  }).catch(function (e) { toast(erroreAI(e)); });
+}
+
 // ---------- STUDIA ----------
 function vStudia() {
   var v = $('v-studia'), m = materiaCorrente(), h = '';
@@ -389,21 +573,25 @@ function vStudia() {
     '<div class="stat"><div><b>' + (st.pct === null ? '–' : st.pct + '%') + '</b><span>risposte giuste</span></div><div><b>' + (function (k) { return k + '</b><span>' + (k === 1 ? 'dispensa' : 'dispense'); })(car.filter(function (c) { return c.stato === 'pronta'; }).length) + '</span></div><div><b>' + nq + '</b><span>' + (nq === 1 ? 'domanda' : 'domande') + '</span></div></div></div>';
   h += boxPiano(m);
   h += '<label class="up"><input type="file" id="up-file" accept=".pdf,.txt,.md,application/pdf,text/plain"><span class="plus">+</span><span><b>Carica appunti</b><span>PDF o testo · dispensa, test o mappa: scegli tu</span></span></label>';
+  h += '<label class="up foto"><input type="file" id="up-foto" accept="image/*" multiple><span class="plus">📷</span><span><b>Foto degli appunti</b><span>' + (FOTO && FOTO.mid === m.id && FOTO.foto.length ? 'Hai ' + FOTO.foto.length + ' foto in corso: tocca per continuare' : 'Quaderni, appunti a mano, slide: fino a 30 foto') + '</span></span></label>';
   h += '<button class="linkap" data-incolla style="align-self:center">oppure incolla il testo</button>';
   h += boxNotifiche();
   if (car.length) h += '<div class="sez">Dispense <small>' + car.length + '</small></div>';
   car.forEach(function (c) { h += cartaDispensa(c); });
   if (!car.length) h += '<div class="empty"><b>Nessuna dispensa per ' + esc(m.nome) + '</b><span>Carica il primo PDF di appunti: in circa un minuto hai capitoli spiegati, mappa a colori, fonti e domande.</span></div>';
-  h += '<div class="foot"><span class="tema" role="group" aria-label="Tema">' + [['auto', 'Automatico'], ['chiaro', 'Chiaro'], ['scuro', 'Scuro']].map(function (t) { return '<button type="button" data-tema="' + t[0] + '" class="' + (temaScelto() === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</span><span>Il tuo codice: <b style="user-select:all">' + esc(S.uid) + '</b></span><button type="button" data-codice>Usa i tuoi dati su un altro telefono</button></div>';
+  h += '<div class="foot"><span class="tema" role="group" aria-label="Tema">' + [['auto', 'Automatico'], ['chiaro', 'Chiaro'], ['scuro', 'Scuro']].map(function (t) { return '<button type="button" data-tema="' + t[0] + '" class="' + (temaScelto() === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</span>' + (AI.google ? (S.account ? '<button type="button" data-account>✓ Account Google: ' + esc(S.account.email) + '</button>' : '<button type="button" data-account class="gacc">Accedi con Google per non perdere i tuoi dati</button>') : '') + '<span>Il tuo codice: <b style="user-select:all">' + esc(S.uid) + '</b></span><button type="button" data-codice>Usa i tuoi dati su un altro telefono</button></div>';
   v.innerHTML = h;
   legaMaterie(v);
   v.querySelector('[data-ed]').onclick = function () { schedaMateria(m); };
   legaPiano(v, m);
   var cb = v.querySelector('[data-cerca]'); if (cb) cb.onclick = function () { apriCerca(); };
   $('up-file').onchange = function (e) { var f = e.target.files[0]; if (f) caricaFile(m, f); e.target.value = ''; };
+  $('up-foto').onchange = function (e) { nuoveFoto(m, e.target.files); e.target.value = ''; };
+  if (FOTO && FOTO.mid === m.id && FOTO.foto.length) v.querySelector('.up.foto').onclick = function (e) { e.preventDefault(); schedaFoto(m); };
   v.querySelector('[data-incolla]').onclick = function () { incolla(m); };
   var nb = v.querySelector('[data-notif]'); if (nb) nb.onclick = attivaNotifiche;
   v.querySelector('[data-codice]').onclick = schedaCodice;
+  var acc = v.querySelector('[data-account]'); if (acc) acc.onclick = schedaAccount;
   v.querySelectorAll('[data-tema]').forEach(function (b) { b.onclick = function () { impostaTema(b.dataset.tema); rerender(); }; });
   v.querySelectorAll('[data-apri]').forEach(function (b) { b.onclick = function () { mostra('dispensa', b.dataset.apri); }; });
   v.querySelectorAll('[data-test]').forEach(function (b) { b.onclick = function () { avviaTest({ tipo: 'verifica', cid: b.dataset.test }); }; });
@@ -436,7 +624,11 @@ function cartaDispensa(c) {
       (nq ? '<div class="row"><button class="btn v small" data-test="' + c.id + '">Test</button><button class="btn ghost small" data-orale="' + c.id + '" style="color:var(--blu)">Orale</button></div>' : '') + agg + '</div>';
   }
   var pct = j ? Math.round(j.fatti / Math.max(1, j.totali) * 100) : 0, testo = j ? (j.errore ? j.errore : j.fase) : 'Preparazione interrotta';
-  return '<div class="dc lav"><div class="tt"><span><h3>' + esc(c.titolo) + '</h3><span class="note">' + esc(j && j.errore ? 'Si è fermato: ' + j.errore : testo) + '</span></span>' + (j && !j.errore ? '<span class="spin"></span>' : '') + '</div>' + (j ? fasi(j) : '') +
+  var eta = '';
+  if (j && !j.errore && j.stimaMs != null && j.agg) { var fine = Math.max(Date.now() + 30000, j.agg + j.stimaMs), mm = Math.max(1, Math.round((fine - Date.now()) / 60000)); eta = '<div class="eta"><span>⏱️</span><span style="flex:1">Pronta verso le <b>' + oraIt(fine) + '</b><br><span class="note">mancano circa ' + mm + (mm === 1 ? ' minuto' : ' minuti') + ' · stima</span></span></div>'; }
+  if (j && j.ripresa && !j.errore) eta = '<div class="cop lav" style="border-style:solid"><b>🔄 Ripresa da sola alle ' + oraIt(j.ripresa.ora) + '</b><span>Mi ero fermato' + (j.ripresa.dove ? ' («' + esc(j.ripresa.dove.replace(/…$/, '')) + '»)' : '') + '. Ho ripreso da lì: le parti già pronte non si rifanno e non costano di nuovo.</span></div>' + eta;
+  if (j && j.errore && j.auto) eta = '<div class="cop lav" style="border-style:solid"><b>🔄 ' + (j.tetto ? 'Riparte da sola domani' : 'Riparte da sola entro qualche minuto') + '</b><span>' + (j.tetto ? 'Oggi è finito il budget dell\'AI: domani mattina continuo da dove mi sono fermato, senza rifare le parti pronte.' : 'Non devi fare niente: continuo da dove mi sono fermato. Se hai fretta, premi «Riprendi».') + '</span></div>';
+  return '<div class="dc lav"><div class="tt"><span><h3>' + esc(c.titolo) + '</h3><span class="note">' + esc(j && j.errore ? 'Si è fermato: ' + j.errore : testo) + '</span></span>' + (j && !j.errore ? '<span class="spin"></span>' : '') + '</div>' + eta + (j ? fasi(j) : '') +
     '<div class="bar"><i style="width:' + pct + '%"></i></div>' + (j && !j.errore ? '<span class="note">Puoi anche chiudere l\'app: continuo io. Quando torni la trovi qui.</span>' : '') +
     (nCap ? '<button class="btn small" data-apri="' + c.id + '">Inizia a leggere →</button>' : '') +
     (!j || j.errore ? '<button class="btn v small" data-riprendi="' + c.id + '"' + (AI.accesa ? '' : ' disabled') + '>Riprendi da dove si è fermata</button>' + (AI.accesa ? '' : notaAI()) : '') + '</div>';
@@ -466,10 +658,22 @@ function schedaCodice() {
 // Cosa preparare dal testo caricato: dispensa completa, solo test, solo mappa, test + mappa.
 function partiDi(c) { return (c && c.parti) || { dispensa: true }; }
 function etichettaParti(p) { return p.dispensa ? '' : p.test && p.mappa ? 'Test + mappa' : p.test ? 'Solo test' : 'Solo mappa'; }
-function scegliParti(nome, fatto) {
+// Tempo stimato: dai tempi medi misurati sul server (AI.tempi), stessi calcoli del server.
+var TEMPI_BASE = { argomenti: 25000, ricerca: 30000, capitolo: 45000, domande: 15000, mappa: 35000, domandeT: 18000, mappaT: 25000 };
+function quantoManca(P, n, c) {
+  var T = AI.tempi || TEMPI_BASE, lotti = function (k, par) { return Math.ceil(Math.max(0, k) / par); }, ms = 0, N = n || 8; c = c || {};
+  if (!c.argomenti) ms += T.argomenti;
+  if (P.dispensa) { ms += lotti(N - (c.fonti || 0), 4) * T.ricerca + lotti(N - (c.capitoli || 0), 4) * (T.capitolo + T.domande); if (!c.mappa) ms += T.mappa; }
+  else { if (P.test) ms += lotti(N - (c.domande || 0), 4) * T.domandeT; if (P.mappa && !c.mappa) ms += T.mappaT; }
+  return ms;
+}
+function minuti(ms) { var lo = Math.max(1, Math.round(ms * 0.8 / 60000)), hi = Math.max(lo + 1, Math.round(ms * 1.3 / 60000)); return lo === 1 && hi <= 2 ? '1–2 min' : lo + '–' + hi + ' min'; }
+function oraIt(t) { return new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); }
+function scegliParti(nome, fatto, pagine) {
+  var nArg = Math.max(2, Math.min(20, Math.round((pagine || 8) / 2.5))), durata = { dispensa: { dispensa: true }, test: { test: true }, mappa: { mappa: true }, testmappa: { test: true, mappa: true } };
   var scelte = [['dispensa', '📘', 'Dispensa completa', 'Capitoli spiegati, fonti verificate, mappa, test e orale.'], ['test', '✅', 'Solo test', 'Domande a crocette e per l\'orale, direttamente dal testo. Ideale se è già una dispensa.'], ['mappa', '🗺️', 'Solo mappa', 'Una mappa a colori dei concetti principali.'], ['testmappa', '🧩', 'Test + mappa', 'Le due cose insieme, senza riscrivere il testo.']], sel = 'dispensa';
   var disegna = function (r) {
-    r.querySelector('#sp-opts').innerHTML = scelte.map(function (x) { var on = x[0] === sel; return '<button type="button" class="dc" data-sp="' + x[0] + '" style="flex-direction:row;align-items:center;gap:14px;text-align:left;border:2px solid ' + (on ? 'var(--blu)' : 'var(--soft)') + ';' + (on ? 'background:var(--card2);' : '') + 'color:var(--ink);padding:13px 14px"><span style="font-size:28px">' + x[1] + '</span><span style="flex:1"><b style="font-size:16.5px;font-family:\'Bricolage Grotesque\'">' + x[2] + '</b><br><span class="note" style="font-size:13px">' + x[3] + '</span></span><span style="flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--blu);' + (on ? 'background:var(--blu);box-shadow:inset 0 0 0 4px #fff;' : '') + '"></span></button>'; }).join('');
+    r.querySelector('#sp-opts').innerHTML = scelte.map(function (x) { var on = x[0] === sel; return '<button type="button" class="dc" data-sp="' + x[0] + '" style="flex-direction:row;align-items:center;gap:14px;text-align:left;border:2px solid ' + (on ? 'var(--blu)' : 'var(--soft)') + ';' + (on ? 'background:var(--card2);' : '') + 'color:var(--ink);padding:13px 14px"><span style="font-size:28px">' + x[1] + '</span><span style="flex:1"><b style="font-size:16.5px;font-family:\'Bricolage Grotesque\'">' + x[2] + '</b><br><span class="note" style="font-size:13px">' + x[3] + '</span><br><span class="note" style="font-size:12.5px;font-weight:700;color:var(--blu2)">⏱ circa ' + minuti(quantoManca(durata[x[0]], nArg, {})) + '</span></span><span style="flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--blu);' + (on ? 'background:var(--blu);box-shadow:inset 0 0 0 4px #fff;' : '') + '"></span></button>'; }).join('');
     r.querySelectorAll('[data-sp]').forEach(function (b) { b.onclick = function () { sel = b.dataset.sp; disegna(r); }; });
   };
   sheet('<span class="lab">' + esc(nome) + '</span><h2 style="font-size:24px">Cosa ti serve?</h2><div id="sp-opts" style="display:flex;flex-direction:column;gap:9px"></div><button class="btn" id="sp-ok">Prepara</button><button class="btn ghost" data-close style="color:var(--blu2)">Annulla</button>', function (r) {
@@ -480,14 +684,14 @@ function scegliParti(nome, fatto) {
 function incolla(m) {
   sheet('<h2 style="font-size:22px">Incolla gli appunti</h2><textarea class="in" id="ic" rows="9" placeholder="Incolla qui il testo"></textarea><button class="btn" id="ic-ok">Avanti</button><button class="btn ghost" data-close style="color:var(--blu2)">Annulla</button>', function (r) {
     r.querySelector('[data-close]').onclick = chiudiSheet;
-    r.querySelector('#ic-ok').onclick = function () { var t = $('ic').value.trim(); if (t.length < 200) return toast('Il testo è troppo corto.'); chiudiSheet(); setTimeout(function () { scegliParti('Testo incollato', function (p) { nuovoCaricamento(m, t, '', 'Appunti incollati', p); }); }, 250); };
+    r.querySelector('#ic-ok').onclick = function () { var t = $('ic').value.trim(); if (t.length < 200) return toast('Il testo è troppo corto.'); chiudiSheet(); setTimeout(function () { scegliParti('Testo incollato', function (p) { nuovoCaricamento(m, t, '', 'Appunti incollati', p); }, Math.ceil(t.length / 2500)); }, 250); };
   });
 }
 function caricaFile(m, f) {
   toast('Leggo ' + f.name + '…');
   leggiFile(f).then(function (r) {
     if (r.testo.replace(/\[\[PAGINA \d+\]\]/g, '').trim().length < 200) { sheet('<h2 style="font-size:21px">Testo non trovato</h2><span style="font-size:14.5px">Questo PDF sembra una scansione (immagini, non testo). Per ora UniLampo legge solo PDF con testo selezionabile: prova a esportarlo di nuovo, oppure incolla il testo.</span><button class="btn" data-close>Ho capito</button>', function (x) { x.querySelector('[data-close]').onclick = chiudiSheet; }); return; }
-    scegliParti(f.name + (r.pagine ? ' · ' + r.pagine + (r.pagine === 1 ? ' pagina' : ' pagine') : ''), function (p) { nuovoCaricamento(m, r.testo, f.name, f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 100), p); });
+    scegliParti(f.name + (r.pagine ? ' · ' + r.pagine + (r.pagine === 1 ? ' pagina' : ' pagine') : ''), function (p) { nuovoCaricamento(m, r.testo, f.name, f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 100), p); }, r.pagine);
   }).catch(function () { toast('Non riesco a leggere il file.'); });
 }
 function nuovoCaricamento(m, testo, file, titolo, parti) {
@@ -541,9 +745,10 @@ function segui(c) {
       if (d && d.titolo && (c.titolo === c.file || c.titolo === String(c.file || '').replace(/\.[a-z0-9]+$/i, '') || c.titolo === 'Appunti incollati')) { c.titolo = d.titolo; salva(); }
       if (!L) { SEGUO[c.id] = (SEGUO[c.id] === true ? 1 : SEGUO[c.id] + 1); if (SEGUO[c.id] > 15) { SEGUO[c.id] = false; return; } setTimeout(giro, 3000); return; } // il server sta ancora partendo
       if (L.fine) { c.stato = 'pronta'; if (L.parti) c.parti = L.parti; delete c.dopo; salva(); delete JOBS[c.id]; SEGUO[c.id] = false; toast('Pronto: ' + c.titolo); aggiornaVista(); return; }
-      if (L.errore) { c.stato = 'parziale'; salva(); JOBS[c.id] = { fase: L.dove || L.fase, fatti: L.fatti, totali: L.totali, conta: L.conta, parti: L.parti, errore: erroreAI({ error: L.errore }) }; SEGUO[c.id] = false; aggiornaVista(); return; }
-      if (Date.now() - (L.agg || 0) > 5 * 60000) { c.stato = 'parziale'; salva(); JOBS[c.id] = { fase: L.fase, fatti: L.fatti, totali: L.totali, conta: L.conta, parti: L.parti, errore: 'La preparazione si è interrotta.' }; SEGUO[c.id] = false; aggiornaVista(); return; }
-      JOBS[c.id] = { fase: L.fase, fatti: L.fatti, totali: L.totali, conta: L.conta, parti: L.parti, errore: '' }; aggiornaVista();
+      var auto = L.errore !== 'spenta' && (L.riprese || 0) < 3;
+      if (L.errore) { c.stato = 'parziale'; salva(); JOBS[c.id] = { fase: L.dove || L.fase, fatti: L.fatti, totali: L.totali, conta: L.conta, parti: L.parti, errore: erroreAI({ error: L.errore }), auto: auto, tetto: L.errore === 'tetto' }; SEGUO[c.id] = false; aggiornaVista(); if (auto) { SEGUO[c.id] = true; setTimeout(giro, 30000); } return; }
+      if (Date.now() - (L.agg || 0) > 12 * 60000) { c.stato = 'parziale'; salva(); JOBS[c.id] = { fase: L.fase, fatti: L.fatti, totali: L.totali, conta: L.conta, parti: L.parti, errore: 'La preparazione si è interrotta.' }; SEGUO[c.id] = false; aggiornaVista(); return; }
+      JOBS[c.id] = { fase: L.fase, fatti: L.fatti, totali: L.totali, conta: L.conta, parti: L.parti, errore: '', stimaMs: L.stimaMs, agg: L.agg, ripresa: L.ripresa }; aggiornaVista();
       setTimeout(giro, 4000);
     }).catch(function () { setTimeout(giro, 6000); });
   };
@@ -831,10 +1036,11 @@ function avviaTest(o) {
   if (o.tipo === 'verifica') pool = domandeDi(o.cid);
   else if (o.tipo === 'ripasso') pool = daRipassare(o.mid);
   else if (o.tipo === 'simulazione') pool = mescola(domandeMateria(o.mid)).slice(0, 30);
+  else if (o.tipo === 'prof') pool = ((TRACCE[o.mid] && TRACCE[o.mid].sim && TRACCE[o.mid].sim.domande) || []).map(function (q, i) { return { qid: 'p-' + o.mid + '-' + i + '-' + (TRACCE[o.mid].sim.data || '').slice(0, 10), cid: null, q: q }; });
   else pool = mescola(domandeMateria(o.mid)).sort(function (a, b) { var ra = S.risposte[a.qid], rb = S.risposte[b.qid]; return (ra ? ra.box : -1) - (rb ? rb.box : -1); }).slice(0, 15);
   var visti = {}; pool = pool.filter(function (x) { var k = String(x.q.testo).toLowerCase().replace(/\s+/g, ' ').trim(); if (visti[k]) return false; visti[k] = 1; return true; });
   if (!pool.length) { toast('Nessuna domanda da fare qui.'); return; }
-  T = { o: o, lista: mescola(pool).map(function (x) { var ord = mescola([0, 1, 2, 3]); return { qid: x.qid, cid: x.cid, q: x.q, ord: ord }; }), i: 0, ok: 0, risposto: false, inizio: Date.now(), sim: o.tipo === 'simulazione', risposte: [] };
+  T = { o: o, lista: mescola(pool).map(function (x) { var ord = mescola([0, 1, 2, 3]); return { qid: x.qid, cid: x.cid, q: x.q, ord: ord }; }), i: 0, ok: 0, risposto: false, inizio: Date.now(), sim: o.tipo === 'simulazione' || o.tipo === 'prof', risposte: [] };
   if (T.sim) T.fine = Date.now() + Math.round(T.lista.length * 1.5) * 60000;
   mostra('test', { inCorso: true });
 }
@@ -948,15 +1154,17 @@ function iniziaOrale(mid, q) {
   box.innerHTML = '<span class="lab">Domanda</span><div class="big" style="font-size:19px">“' + esc(q.domanda) + '”</div>' +
     '<div class="flex"><div class="wave" style="flex:1">' + '<i></i>'.repeat(9) + '</div><button class="btn ghost small" id="o-ria" style="color:var(--blu)">🔊 Riascolta</button></div>' +
     '<span class="note" id="o-vol">Non senti la voce? Togli il silenzioso e alza il volume.</span>' +
-    '<div class="chat" id="o-chat"></div><div id="o-stato" class="note" style="text-align:center;font-size:14px"></div>' +
+    '<div class="chat" id="o-chat"></div>' +
+    '<div id="o-ascolto" class="hide" style="display:flex;flex-direction:column;gap:10px;width:100%;align-items:center"><div class="ascpill"><b>● Ti ascolto</b><span class="timer2" id="o-tempo">0:00</span><span class="note">/ 6:00</span></div><div class="live" id="o-live"></div><div class="pz" id="o-pz"></div></div><div id="o-salva" style="width:100%"></div>' +
+    '<div id="o-stato" class="note" style="text-align:center;font-size:14px"></div>' +
     '<button class="mic hide" id="o-mic" aria-label="Rispondi a voce"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>' +
     '<div id="o-scrivi" class="hide"><label for="o-txt" id="o-lab" style="font-weight:700;font-size:14.5px;display:block;margin-bottom:6px"></label><textarea class="in" id="o-txt" rows="5"></textarea><button class="btn" id="o-invia" style="margin-top:8px;width:100%">Invia risposta</button></div>' +
     '<button class="btn hide" id="o-fatto" style="width:100%">Ho finito di parlare</button><button class="linkap hide" id="o-scrivo" style="align-self:center">preferisco scrivere</button>' +
     '<button class="btn ghost small" id="o-stop" style="color:var(--kob)">Interrompi</button>';
   $('o-stop').onclick = function () { fermaOrale(); vOrale(); };
   $('o-ria').onclick = function () { if (!O) return; waveOn(true); parlaVoce(O.ultima).then(function () { waveOn(false); }); };
-  $('o-fatto').onclick = function () { if (O && O.reg && O.reg.state === 'recording') O.reg.stop(); };
-  $('o-scrivo').onclick = function () { if (!O) return; O.libero = false; if (O.reg && O.reg.state === 'recording') { O.annulla = true; O.reg.stop(); } pronto(); };
+  $('o-fatto').onclick = function () { if (O && O.A && !O.A.finito) O.A.fine(); else if (O && O.reg && O.reg.state === 'recording') O.reg.stop(); };
+  $('o-scrivo').onclick = function () { if (!O) return; O.libero = false; cdNascondi(); var A = O.A; if (A && !A.consegnato) { var gia = A.segs.filter(function (s) { return s.stato === 'ok'; }).map(function (s) { return s.testo; }).join(' ').trim(); O.annulla = true; A.consegnato = true; if (A.reg && A.reg.state === 'recording') A.reg.stop(); $('o-ascolto').classList.add('hide'); $('o-salva').innerHTML = ''; pronto(); if (gia) $('o-txt').value = gia; return; } if (O.reg && O.reg.state === 'recording') { O.annulla = true; O.reg.stop(); } pronto(); };
   $('o-invia').onclick = function () { if (O && O.ascolto) { O.fermato = true; try { O.rec.stop(); } catch (e) {} return; } var t = $('o-txt').value.trim(); if (!t) return; $('o-txt').value = ''; rispostaOrale(t); };
   $('o-mic').onclick = function () { if (O && O.ascolto) { O.fermato = true; try { O.rec.stop(); } catch (e) {} } else ascolta(); };
   commissione(q.domanda, 0).then(pronto); // parte dentro il tocco: su iPhone la voce si sblocca così
@@ -981,6 +1189,10 @@ function pronto() {
 }
 // Colloquio libero: registra finché parli; quando taci per 3 secondi (o tocchi "Ho finito") trascrive,
 // la commissione risponde a voce e poi ti riascolta da sola. Il microfono si spegne mentre parla la commissione.
+// Colloquio a voce: la risposta si registra a pezzi di circa 25 secondi e ogni pezzo si trascrive mentre si parla.
+// Così una risposta lunga non scade sul server; i pezzi restano in memoria finché non sono trascritti, e si riprovano da soli.
+var ORALE_PAUSA = 6000, ORALE_AVVISO = 3000, ORALE_MAX = 360000, ORALE_PEZZO = 22000, ORALE_PEZZO_MAX = 32000;
+function mmss(ms) { var s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 function ascoltaLibero() {
   if (!O || !O.on) return;
   $('o-scrivi').classList.add('hide'); $('o-mic').classList.add('hide');
@@ -988,35 +1200,96 @@ function ascoltaLibero() {
   navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
     if (!O || !O.on) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
     var mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/aac'].filter(function (m) { return window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m); })[0] || '';
-    var reg = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream), parti = [], inizio = Date.now(), parlato = false, ultimaVoce = Date.now();
-    O.reg = reg; O.annulla = false;
-    var an = null, src = null, data = null, tick = null;
+    var A = { segs: [], inizio: Date.now(), finito: false, parlato: false, ultimaVoce: Date.now(), stream: stream, mime: mime, reg: null, segInizio: 0, tregua: 0 };
+    O.A = A; O.annulla = false;
+    var an = null, src = null, data = null;
     if (O.ctx) { try { O.ctx.resume && O.ctx.resume(); an = O.ctx.createAnalyser(); an.fftSize = 1024; src = O.ctx.createMediaStreamSource(stream); src.connect(an); data = new Uint8Array(an.fftSize); } catch (e) { an = null; } }
-    tick = setInterval(function () {
-      var now = Date.now();
-      if (an) { an.getByteTimeDomainData(data); var sum = 0; for (var i = 0; i < data.length; i++) { var v = (data[i] - 128) / 128; sum += v * v; } var rms = Math.sqrt(sum / data.length); if (rms > 0.03) { parlato = true; ultimaVoce = now; } }
-      else parlato = true;
-      var w = document.querySelectorAll('#o-box .wave i'); w.forEach(function (x) { x.style.height = (6 + (now - ultimaVoce < 300 ? Math.random() * 28 : 0)) + 'px'; });
-      if ((an && parlato && now - ultimaVoce > 3000) || (!parlato && now - inizio > 15000) || now - inizio > 180000) { if (reg.state === 'recording') reg.stop(); }
-    }, 120);
-    reg.ondataavailable = function (e) { if (e.data && e.data.size) parti.push(e.data); };
-    reg.onstop = function () {
-      clearInterval(tick); try { if (src) src.disconnect(); } catch (e) {} stream.getTracks().forEach(function (t) { t.stop(); });
-      $('o-fatto').classList.add('hide');
-      if (!O || !O.on || O.annulla) return;
-      var sec = Math.round((Date.now() - inizio) / 1000);
-      if (!parlato) { statoO('Non ti ho sentita. Riprovo ad ascoltarti…'); return setTimeout(ascoltaLibero, 800); }
-      statoO('Sto capendo cosa hai detto…');
-      var blob = new Blob(parti, { type: reg.mimeType || mime || 'audio/mp4' });
-      fetch('/api/trascrivi?uid=' + S.uid + '&sec=' + sec, { method: 'POST', headers: { 'content-type': blob.type }, body: blob })
-        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); })
-        .then(function (j) { if (j.text) rispostaOrale(j.text); else { statoO('Non ho capito bene. Ripeti pure…'); setTimeout(ascoltaLibero, 800); } })
-        .catch(function (e) { statoO(e && (e.error === 'tetto' || e.error === 'spenta') ? PAUSA : 'Non riesco a trascrivere: rispondi scrivendo.'); O.libero = false; pronto(); });
+    $('o-ascolto').classList.remove('hide'); var pl0 = document.querySelector('#o-ascolto .ascpill b'); if (pl0) pl0.textContent = '● Ti ascolto'; disegnaLive();
+    var nuovoPezzo = function () {
+      var parti = [], reg = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream), inizio = Date.now();
+      A.reg = reg; O.reg = reg; A.segInizio = inizio;
+      reg.ondataavailable = function (e) { if (e.data && e.data.size) parti.push(e.data); };
+      reg.onstop = function () {
+        if (!O || !O.on || O.annulla) { chiudi(); return; }
+        var blob = new Blob(parti, { type: reg.mimeType || mime || 'audio/mp4' }), seg = { i: A.segs.length, blob: blob, da: inizio - A.inizio, sec: Math.max(1, Math.round((Date.now() - inizio) / 1000)), testo: null, stato: 'attesa', tentativi: 0 };
+        if (blob.size > 800) { A.segs.push(seg); trascriviPezzo(seg); }
+        if (A.finito) { chiudi(); attendiPezzi(); } else nuovoPezzo();
+      };
+      reg.start(1000);
     };
-    reg.start(1000);
-    statoO('Ti ascolto: parla liberamente. Quando ti fermi qualche secondo, la commissione risponde.');
+    var chiudi = function () { clearInterval(A.tick); try { if (src) src.disconnect(); } catch (e) {} stream.getTracks().forEach(function (t) { t.stop(); }); cdNascondi(); };
+    A.fine = function () { if (A.finito) return; A.finito = true; cdNascondi(); var pl = document.querySelector('#o-ascolto .ascpill b'); if (pl) pl.textContent = '✓ Risposta registrata'; $('o-fatto').classList.add('hide'); if (A.reg && A.reg.state === 'recording') A.reg.stop(); };
+    A.tick = setInterval(function () {
+      if (!O || !O.on) return;
+      var now = Date.now();
+      if (an) { an.getByteTimeDomainData(data); var sum = 0; for (var i = 0; i < data.length; i++) { var v = (data[i] - 128) / 128; sum += v * v; } if (Math.sqrt(sum / data.length) > 0.03) { A.parlato = true; A.ultimaVoce = now; } }
+      else { A.parlato = true; A.ultimaVoce = now; }
+      var w = document.querySelectorAll('#o-box .wave i'); w.forEach(function (x) { x.style.height = (6 + (now - A.ultimaVoce < 300 ? Math.random() * 28 : 0)) + 'px'; });
+      var t = $('o-tempo'); if (t) t.textContent = mmss(now - A.inizio);
+      if (A.finito) return;
+      if (!A.parlato && now - A.inizio > 15000) { A.finito = true; O.annulla = true; if (A.reg.state === 'recording') A.reg.stop(); chiudi(); statoO('Non ti ho sentita. Riprovo ad ascoltarti…'); return setTimeout(function () { if (O && O.on) ascoltaLibero(); }, 800); }
+      if (now - A.inizio > ORALE_MAX) return A.fine();
+      var zitto = now - A.ultimaVoce;
+      if (A.parlato && zitto >= ORALE_PAUSA && now > A.tregua) return A.fine();
+      if (A.parlato && zitto >= ORALE_AVVISO && now > A.tregua) cdMostra(Math.ceil((ORALE_PAUSA - zitto) / 1000)); else cdNascondi();
+      // nuovo pezzo: dopo ~22 secondi, appena c'è un attimo di silenzio (o comunque entro 32)
+      var lung = now - A.segInizio;
+      if (A.reg && A.reg.state === 'recording' && ((lung > ORALE_PEZZO && zitto > 250) || lung > ORALE_PEZZO_MAX)) A.reg.stop();
+    }, 120);
+    nuovoPezzo();
+    statoO('Ti ascolto: parla liberamente. Se ti fermi a pensare, ti chiedo se hai finito prima di rispondere.');
   }).catch(function () { statoO('Il microfono è bloccato: consenti l\'accesso nelle impostazioni, oppure rispondi scrivendo.'); O.libero = false; pronto(); });
 }
+function trascriviPezzo(seg) {
+  var A = O && O.A; if (!A) return;
+  seg.stato = 'attesa'; seg.tentativi++; disegnaLive();
+  fetch('/api/trascrivi?uid=' + S.uid + '&sec=' + seg.sec, { method: 'POST', headers: { 'content-type': seg.blob.type }, body: seg.blob })
+    .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); })
+    .then(function (j) { seg.testo = j.text || ''; seg.stato = 'ok'; disegnaLive(); if (A.finito) attendiPezzi(); })
+    .catch(function (e) {
+      if (O && O.A !== A) return;
+      if (e && (e.error === 'tetto' || e.error === 'spenta')) { seg.stato = 'ko'; A.bloccato = true; disegnaLive(); if (A.finito) attendiPezzi(); return; }
+      seg.stato = 'ko'; disegnaLive();
+      if (seg.tentativi < 3) setTimeout(function () { if (O && O.A === A) trascriviPezzo(seg); }, seg.tentativi * 3000); else if (A.finito) attendiPezzi();
+    });
+}
+function attendiPezzi() {
+  var A = O && O.A; if (!A || !A.finito || A.consegnato) return;
+  var attesa = A.segs.filter(function (s) { return s.stato === 'attesa'; }), ko = A.segs.filter(function (s) { return s.stato === 'ko'; });
+  if (attesa.length) { statoO('Sto capendo cosa hai detto…'); return; }
+  if (A.bloccato) { statoO(PAUSA); O.libero = false; return pronto(); }
+  if (ko.length) {
+    var box = $('o-salva'), durata = A.segs.length ? A.segs[A.segs.length - 1].da + A.segs[A.segs.length - 1].sec * 1000 : 0;
+    box.innerHTML = '<div class="cop wa" style="text-align:left"><b>La tua risposta è salvata (' + mmss(durata) + ')</b><span>' + (ko.length === 1 ? 'Un pezzo non è stato trascritto' : ko.length + ' pezzi non sono stati trascritti') + ' per un problema di rete. Non devi ripetere niente: riprovo solo ' + (ko.length === 1 ? 'quel pezzo' : 'quei pezzi') + '.</span><button class="btn v small" id="o-riprova">Riprova adesso</button></div>';
+    $('o-riprova').onclick = function () { box.innerHTML = ''; ko.forEach(function (s) { s.tentativi = 0; trascriviPezzo(s); }); };
+    statoO('Riprovo da solo tra qualche secondo.');
+    clearTimeout(A.auto); A.auto = setTimeout(function () { if (O && O.A === A && !A.consegnato && $('o-riprova')) $('o-riprova').click(); }, 12000);
+    return;
+  }
+  A.consegnato = true; clearTimeout(A.auto); $('o-salva').innerHTML = '';
+  var testo = A.segs.map(function (s) { return s.testo; }).join(' ').replace(/\s+/g, ' ').trim();
+  $('o-ascolto').classList.add('hide');
+  if (!testo) { statoO('Non ho capito bene. Ripeti pure…'); return setTimeout(function () { if (O && O.on) ascoltaLibero(); }, 800); }
+  rispostaOrale(testo);
+}
+function disegnaLive() {
+  var A = O && O.A, l = $('o-live'), pz = $('o-pz'); if (!A || !l) return;
+  var fatti = A.segs.filter(function (s) { return s.stato === 'ok'; }).map(function (s) { return esc(s.testo); }).join(' '), inCorso = A.segs.some(function (s) { return s.stato === 'attesa'; });
+  l.innerHTML = (fatti ? '<span class="ok">' + fatti + '</span> ' : '') + (inCorso ? '<span class="in">sto trascrivendo…</span>' : !fatti ? '<span class="in">Qui compare quello che dici, man mano.</span>' : '');
+  pz.innerHTML = A.segs.map(function (s) { return '<span class="' + (s.stato === 'ok' ? '' : s.stato === 'ko' ? 'k' : 'w') + '">' + (s.stato === 'ok' ? '✓ ' : s.stato === 'ko' ? '! ' : '… ') + mmss(s.da) + '–' + mmss(s.da + s.sec * 1000) + '</span>'; }).join('');
+}
+function cdMostra(n) {
+  var c = $('o-cd');
+  if (!c) {
+    document.body.insertAdjacentHTML('beforeend', '<div class="cd" id="o-cd"><div class="cdb"><span class="lab">Ti sei fermata un momento</span><div class="num" id="o-cdn"></div><b style="font-size:17px" id="o-cdt"></b><span class="note">Se stai solo pensando, tocca qui sotto e continua a parlare: non perdi niente.</span><button class="btn" id="o-cdc" style="width:100%">Continuo a parlare</button><button class="btn ghost" id="o-cdf" style="color:var(--blu)">Ho finito, rispondete</button></div></div>');
+    c = $('o-cd');
+    $('o-cdc').onclick = function () { var A = O && O.A; if (A) { A.ultimaVoce = Date.now(); A.tregua = Date.now() + 8000; } cdNascondi(); };
+    $('o-cdf').onclick = function () { var A = O && O.A; cdNascondi(); if (A) A.fine(); };
+  }
+  $('o-cdn').textContent = n; $('o-cdt').textContent = 'Hai finito? La commissione risponde tra ' + n + (n === 1 ? ' secondo.' : ' secondi.');
+  c.classList.add('on');
+}
+function cdNascondi() { var c = $('o-cd'); if (c) c.classList.remove('on'); }
 function ascolta() {
   var finale = '', mic = $('o-mic');
   O.ascolto = true; O.fermato = false; mic.classList.add('rec'); waveOn(true);
@@ -1058,7 +1331,7 @@ function esitoOrale(x) {
   var st = $('o-stop'); if (st) st.remove(); statoO('');
   $('o-again').onclick = function () { vOrale(); };
 }
-function fermaOrale() { if (!O) return; O.on = false; O.annulla = true; try { if (O.reg && O.reg.state === 'recording') O.reg.stop(); } catch (e) {} try { player.pause(); } catch (e) {} try { if (O.ctx) O.ctx.close(); } catch (e) {} try { if (O.rec) O.rec.abort(); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {} waveOn(false); O = null; }
+function fermaOrale() { if (!O) return; O.on = false; O.annulla = true; cdNascondi(); try { if (O.A) { clearInterval(O.A.tick); clearTimeout(O.A.auto); O.A.stream.getTracks().forEach(function (t) { t.stop(); }); } } catch (e) {} try { if (O.reg && O.reg.state === 'recording') O.reg.stop(); } catch (e) {} try { player.pause(); } catch (e) {} try { if (O.ctx) O.ctx.close(); } catch (e) {} try { if (O.rec) O.rec.abort(); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {} waveOn(false); O = null; }
 
 
 function vTest(arg) {
@@ -1076,6 +1349,7 @@ function vTest(arg) {
     h += '<div class="hero"><span class="lab">' + esc(m.nome) + '</span><h2>' + (st.pct === null ? 'Mettiti alla prova' : st.pct + '% giuste') + '</h2><span style="color:#D6E6F5;font-size:14px">' + nq + ' domande dalle tue dispense e dagli approfondimenti. Dopo ogni risposta trovi la spiegazione.</span><button class="btn" data-go>Test veloce · ' + Math.min(15, nq) + ' domande</button></div>';
     if (nq >= 10) h += '<button class="giallo" data-sim><span>⏱️ Simulazione d\'esame · ' + Math.min(30, nq) + ' domande in ' + Math.round(Math.min(30, nq) * 1.5) + ' minuti, voto in trentesimi' + (sims.length ? '<br><small style="font-weight:600">Ultimi voti: ' + sims.slice(-4).map(function (x) { return x.voto; }).join(' · ') + '</small>' : '') + '</span><span class="fr">→</span></button>';
     if (deb.length) h += '<div class="sez">Da rinforzare</div><div class="card" style="gap:8px">' + deb.slice(0, 4).map(function (x) { return '<button class="li" data-cap="' + x.cid + ':' + x.cap + '"><span><b>' + esc(titoloCap(x.cid, x.cap)) + '</b><br><span class="note">' + x.ko + ' errori su ' + (x.ok + x.ko) + ' · tocca per rileggere</span></span><span class="tag ' + (x.pct < 60 ? 'red' : 'grey') + '">' + x.pct + '%</span></button>'; }).join('') + '</div>';
+    h += boxTracce(m);
     var car = carDi(m.id).filter(function (c) { return domandeDi(c.id).length; });
     if (car.length > 1) h += '<div class="sez">Per dispensa</div><div class="card" style="gap:8px">' + car.map(function (c) { return '<button class="li" data-v="' + c.id + '"><span><b>' + esc(c.titolo) + '</b></span><span class="note">' + domandeDi(c.id).length + ' →</span></button>'; }).join('') + '</div>';
   }
@@ -1084,6 +1358,7 @@ function vTest(arg) {
   var r = v.querySelector('[data-rip]'); if (r) r.onclick = function () { avviaTest({ tipo: 'ripasso' }); };
   var g = v.querySelector('[data-go]'); if (g) g.onclick = function () { avviaTest({ tipo: 'materia', mid: m.id }); };
   var sm = v.querySelector('[data-sim]'); if (sm) sm.onclick = function () { avviaTest({ tipo: 'simulazione', mid: m.id }); };
+  legaTracce(v, m);
   v.querySelectorAll('[data-v]').forEach(function (b) { b.onclick = function () { avviaTest({ tipo: 'verifica', cid: b.dataset.v }); }; });
   v.querySelectorAll('[data-cap]').forEach(function (b) { b.onclick = function () { var p = b.dataset.cap.split(':'); mostra('dispensa', p[0]); setTimeout(function () { var e = $('cap' + p[1]); if (e) e.scrollIntoView({ block: 'start' }); }, 60); }; });
 }

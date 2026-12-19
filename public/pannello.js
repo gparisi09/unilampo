@@ -30,7 +30,8 @@ function carica(extra) {
 var GRUPPI = [
   { nome: 'Dispense e mappe', nota: 'modello avanzato', voci: ['capitolo', 'mappa'] },
   { nome: 'Ricerca fonti', nota: 'modello economico + ricerca web', voci: ['ricerca'] },
-  { nome: 'Argomenti, domande, approfondimenti, orale', nota: 'modello economico', voci: ['argomenti', 'domande', 'approfondisci', 'orale'] },
+  { nome: 'Argomenti, domande, approfondimenti, orale', nota: 'modello economico', voci: ['argomenti', 'domande', 'approfondisci', 'orale', 'domandeT', 'mappaT'] },
+  { nome: 'Foto degli appunti e tracce d\'esame', nota: 'modello economico', voci: ['foto', 'tracce'] },
   { nome: 'Voce e ascolto dell\'orale', nota: 'OpenAI', voci: ['voce', 'trascrizione'] },
 ];
 function quando(ms) {
@@ -40,8 +41,26 @@ function quando(ms) {
   if (d.toDateString() === ieri.toDateString()) return 'ieri';
   return d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
 }
+var PERIODO = 7;
+var EVENTI = [['caricamenti', 'File caricati'], ['dispensaPronta', 'Dispense completate'], ['testMappaPronti', 'Solo test / mappa pronti'], ['foto', 'Foto lette'], ['orale', 'Orali finiti'], ['trascrizioni', 'Risposte a voce trascritte']];
+var ERRORI = [['trascrizioneKo', 'Orale · trascrizione non riuscita'], ['ripresa', 'Dispensa · ripresa automatica'], ['fermaErrore', 'Dispensa · ferma per errore'], ['incompleta', 'Dispensa · capitoli mancanti'], ['fermaTetto', 'Dispensa · ferma per il tetto']];
+function cardUso(u) {
+  if (!u) return '';
+  var g = u.giorni.slice(-PERIODO), max = Math.max(1, Math.max.apply(null, g.map(function (x) { return x.attivi; }))), ev = PERIODO === 7 ? u.eventi7 : u.eventi30;
+  var diff = u.oggi - u.ieri;
+  var h = '<div class="card"><div class="flex"><span class="lab">Chi usa UniLampo</span><span class="per"><button data-per="7" class="' + (PERIODO === 7 ? 'on' : '') + '">7 giorni</button><button data-per="30" class="' + (PERIODO === 30 ? 'on' : '') + '">30 giorni</button></span></div>' +
+    '<div class="kp"><div><b>' + u.oggi + '</b><span>persone attive oggi</span>' + (diff ? '<em class="' + (diff < 0 ? 'giu' : '') + '">' + (diff > 0 ? '▲ ' : '▼ ') + Math.abs(diff) + ' rispetto a ieri</em>' : '') + '</div>' +
+    '<div><b>' + (PERIODO === 7 ? u.sette : u.trenta) + '</b><span>attive in ' + PERIODO + ' giorni</span><em>' + (function (k) { return k + (k === 1 ? ' nuova' : ' nuove'); })(PERIODO === 7 ? u.nuovi7 : u.nuovi30) + '</em></div>' +
+    '<div><b>' + ((ev.dispensaPronta || 0) + (ev.testMappaPronti || 0)) + '</b><span>dispense e test pronti</span></div><div><b>' + (ev.orale || 0) + '</b><span>orali finiti</span></div></div>' +
+    '<span class="lab">Persone attive al giorno</span><div class="chart">' + g.map(function (x, i) { return '<div class="' + (i === g.length - 1 ? 'oggi' : '') + '" title="' + x.giorno + ': ' + x.attivi + '"><span>' + (x.attivi || '') + '</span><i style="height:' + Math.round(x.attivi / max * 80) + 'px"></i>' + (PERIODO === 7 ? new Date(x.giorno + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short' }) : (i % 5 === 4 ? x.giorno.slice(8) : '')) + '</div>'; }).join('') + '</div>' +
+    '<table class="est">' + EVENTI.map(function (e) { return '<tr><td>' + e[1] + '</td><td>' + (ev[e[0]] || 0) + '</td></tr>'; }).join('') + '</table>' +
+    '<span class="lab">Problemi negli ultimi ' + PERIODO + ' giorni</span><table class="est">' + ERRORI.map(function (e) { return '<tr><td>' + e[1] + '</td><td>' + (ev[e[0]] || 0) + '</td></tr>'; }).join('') + '</table>' +
+    '<span class="note">Si conta da oggi in poi. Una persona = un codice: chi usa due telefoni con due codici conta due volte. Solo numeri, mai appunti o nomi.</span></div>';
+  return h;
+}
 function disegna(d) {
   var o = d.oggi || { usd: 0, voci: {} }, pct = Math.min(100, Math.round((o.usd / d.tetto) * 100)), h = '';
+  h += cardUso(d.uso);
   h += '<div class="card"><div class="flex"><div><span class="lab">Generatore AI</span><br><b style="font-size:19px">' + (d.accesa ? 'Acceso' : 'Spento') + '</b></div><span class="sw' + (d.accesa ? ' on' : '') + '"></span></div>' +
     '<button class="btn' + (d.accesa ? ' v' : '') + '" id="sw">' + (d.accesa ? 'Spegni il generatore' : 'Accendi il generatore') + '</button>' +
     '<span class="note">Spento: chi usa l\'app vede “in pausa”, ma dispense già pronte, test e ripasso funzionano.</span>' +
@@ -79,6 +98,7 @@ function disegna(d) {
     '<span class="note">Ogni dispensa, ricerca e approfondimento si genera una volta e poi si riusa gratis. Prezzi in dollari: Anthropic fattura in dollari.</span></div>';
   h += '<div class="row"><button class="btn ghost small" id="agg" style="color:var(--blu)">Aggiorna</button><button class="btn ghost small" id="esci" style="color:var(--kob)">Esci</button></div>';
   $('v').innerHTML = h;
+  document.querySelectorAll('[data-per]').forEach(function (b) { b.onclick = function () { PERIODO = +b.dataset.per; disegna(d); }; });
   $('sw').onclick = function () { this.disabled = true; carica({ azione: 'interruttore', accesa: !d.accesa }).then(function (x) { if (x) toast(x.accesa ? 'Generatore acceso' : 'Generatore spento'); }); };
   $('agg').onclick = function () { carica(); };
   var piu = $('piu'); if (piu) piu.onclick = function () { piu.disabled = true; carica({ azione: 'tetto+' }).then(function (x) { if (x) toast('Tetto di oggi: ' + dollari(x.tetto)); }); };

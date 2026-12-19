@@ -1,6 +1,7 @@
 import { store, json, uidOk, idOk } from "../lib/base.mjs";
 import { MAX_CARATTERI_APPUNTI } from "../lib/regole.mjs";
 import { assembla, leggiMeta, salvaMeta, eliminaTutto } from "../lib/dispensa.mjs";
+import { conta } from "../lib/statistiche.mjs";
 import { segna, numeroPagine, tagliaAPagina, pagine } from "../lib/pagine.mjs";
 
 // POST: salva gli appunti di un caricamento (testo già estratto dal PDF sul telefono) e crea la dispensa vuota.
@@ -36,6 +37,7 @@ export default async (req) => {
   const k = `${b.uid}/${b.cid}`;
   if (await leggiMeta(b.uid, b.cid)) return json({ error: "esiste" }, 409);
   await store("testi").set(k, testo);
+  await conta("caricamenti");
   await salvaMeta(b.uid, b.cid, { materia: s(b.materia, 120), titolo: s(b.titolo, 120), file: s(b.file, 160), caratteri: testo.length, creato: new Date().toISOString(), argomenti: [], parti: parti(b.parti),
     pagine: lette, pagineTotali: totali, tipoPagine: daPdf ? "pagina" : "parte", tagliato });
   return json({ ok: true, caratteri: testo.length, tagliato, pagine: lette, pagineTotali: totali });

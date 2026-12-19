@@ -284,10 +284,11 @@ nav.tabs button{font-size:12px}
   #v-studia>.hero h2{font-size:46px}
   #v-studia .stat b{font-size:38px}
   #v-studia .stat div{padding:16px 14px}
-  #v-studia>.oggi{grid-column:8/-1;grid-row:2/span 3;align-self:start;padding:20px}
+  #v-studia>.oggi{grid-column:8/-1;grid-row:2/span 4;align-self:start;padding:20px}
   #v-studia>.up{grid-column:1/8;grid-row:3;padding:22px 24px}
   #v-studia>.up b{font-size:24px}
-  #v-studia>.linkap{grid-column:1/8;grid-row:4;justify-self:center}
+  #v-studia>.up.foto{grid-row:4}
+  #v-studia>.linkap{grid-column:1/8;grid-row:5;justify-self:center}
   #v-studia>.dc{grid-column:span 6}
   #v-studia>.dc:hover{border-color:var(--cel3)}
   #v-studia>.foot{flex-direction:row;justify-content:center;gap:16px}
@@ -309,6 +310,28 @@ nav.tabs button{font-size:12px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
+.ascpill{display:flex;gap:8px;align-items:center;border:2px solid var(--blu);border-radius:99px;padding:5px 13px;font-size:13px;color:var(--tx)}
+.timer2{font:800 15px 'Bricolage Grotesque';color:var(--tx)}
+.live{background:var(--card2);border-radius:14px;padding:11px 12px;text-align:left;font-size:14px;line-height:1.5;width:100%;max-height:220px;overflow:auto}
+.live .ok{color:var(--ink)}.live .in{color:var(--muto);font-style:italic}
+.pz{display:flex;gap:5px;flex-wrap:wrap;justify-content:center}.pz span{font-size:11px;font-weight:700;border-radius:99px;padding:3px 8px;background:var(--ok);color:var(--okt)}.pz span.w{background:var(--cel2);color:var(--tx)}.pz span.k{background:var(--warn);color:var(--warnt)}
+.cd{position:fixed;inset:0;background:rgba(15,35,80,.55);display:none;align-items:flex-end;z-index:900}.cd.on{display:flex}
+.cdb{background:var(--card);width:100%;max-width:560px;margin:0 auto;border-radius:24px 24px 0 0;padding:22px 18px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;text-align:center}
+.cd .num{font:800 64px 'Bricolage Grotesque';color:var(--blu);line-height:1}
+.eta{display:flex;align-items:center;gap:10px;background:var(--cel2);border-radius:12px;padding:9px 11px;font-size:13.5px}.eta b{font:800 18px 'Bricolage Grotesque';color:var(--tx)}
+.up.foto .plus{background:#fff;font-size:22px}
+.thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.th{aspect-ratio:3/4;border-radius:10px;background:var(--card2);border:1px solid var(--soft);position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.th img{width:100%;height:100%;object-fit:cover}
+.th .n{position:absolute;bottom:4px;right:5px;font:800 11px Inter;color:#fff;background:rgba(15,35,80,.65);border-radius:6px;padding:1px 5px}
+.th .st{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:800;background:var(--cel2);color:var(--tx)}
+.th .st.ok{background:var(--ok);color:var(--okt)}.th .st.dub{background:var(--warn);color:var(--warnt)}
+.th .x{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(15,35,80,.7);color:#fff;font-size:15px;line-height:1}
+.th.piu{border:2px dashed var(--cel3);font:800 26px Inter;color:var(--blu);cursor:pointer}
+.foot .gacc{background:var(--blu);color:#fff!important;border-radius:99px;padding:8px 14px;font-weight:700;text-decoration:none!important}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{border:2px solid var(--soft);background:var(--card);border-radius:99px;padding:6px 12px;font-size:13px;font-weight:700;color:var(--ink)}.chips button.on{background:var(--blu);border-color:var(--blu);color:#fff}
+select.in{width:100%;font-size:16px;padding:11px 12px;border-radius:12px;border:2px solid var(--soft);background:var(--card);color:var(--ink)}
+.tr2{display:flex;gap:10px;align-items:center;background:var(--card2);border-radius:12px;padding:9px 11px}.tr2 .pdf{width:40px;height:42px;border-radius:6px;background:var(--ko);color:var(--kob);font:800 9px Inter;display:flex;align-items:center;justify-content:center;flex:none}
 /* ---------- tema scuro ---------- */
 html.scuro{--bg:#0B1530;--card:#14223F;--card2:#1B2C4F;--tx:#EAF1FC;--ink:#E1EAF7;--ink2:#B7C8E3;--muto:#8EA6CB;--soft:#2A3D64;--cel:#9CCBFF;--cel2:#24406E;--cel3:#33568F;--navy:#223A70;--blu2:#9CC2FF;
   --ok:#24420F;--okt:#B9EE80;--ko:#4B1D1F;--kob:#FF928A;--warn:#3A3012;--warnt:#F5CF5A;--y:rgba(255,225,92,.36);--b:rgba(110,175,255,.34);--r:rgba(255,120,110,.34);--u:#B49CFF;

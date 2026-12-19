@@ -1,4 +1,5 @@
-import { store, uidOk, idOk } from "../lib/base.mjs";
+import { store, uidOk, idOk, oggi } from "../lib/base.mjs";
+import { leggiTempi, segnaTempo, quantoManca, conta } from "../lib/statistiche.mjs";
 import { esegui } from "../lib/passi.mjs";
 import { assembla, base, leggiMeta, salvaMeta, salvaPezzo } from "../lib/dispensa.mjs";
 import { avvisa } from "../lib/avvisi.mjs";
@@ -27,15 +28,23 @@ export default async (req) => {
   const P = { dispensa: !!(vecchie.dispensa || nuove.dispensa), test: !!(vecchie.test || nuove.test), mappa: !!(vecchie.mappa || nuove.mappa) };
   if (JSON.stringify(P) !== JSON.stringify(meta.parti)) { meta.parti = P; await salvaMeta(uid, cid, meta); }
 
-  const L = { parti: P, fase: "Leggo gli argomenti…", fatti: 0, totali: 10, errore: "", dove: "", fine: false, inizio: Date.now(), conta: { argomenti: 0, fonti: 0, capitoli: 0, domande: 0, mappa: 0, n: 0 } };
-  const salva = () => st.setJSON(k, { ...L, agg: Date.now() }).catch(() => {});
+  // ripresa automatica (dal controllore) o a mano: si tiene il conto, così non si riprova all'infinito
+  const riprese = (prima && prima.riprese || 0) + (b.ripresa ? 1 : 0);
+  const L = { parti: P, fase: "Leggo gli argomenti…", fatti: 0, totali: 10, errore: "", dove: "", fine: false, inizio: Date.now(), giorno: oggi(), riprese, materia: b.materia || meta.materia || "",
+    ripresa: b.ripresa ? { ora: Date.now(), dove: (prima && (prima.dove || prima.fase)) || "", motivo: (prima && prima.errore) || "fermo" } : (prima && !prima.fine && prima.ripresa) || null,
+    conta: { argomenti: 0, fonti: 0, capitoli: 0, domande: 0, mappa: 0, n: 0 }, stimaMs: 0 };
+  if (b.ripresa) await conta("ripresa");
+  const T = await leggiTempi();
+  const salva = () => { L.stimaMs = L.fine ? 0 : quantoManca(T, P, L.conta.n, L.conta); return st.setJSON(k, { ...L, agg: Date.now() }).catch(() => {}); };
   // Ogni passaggio si riprova da solo fino a 3 volte prima di arrendersi (tranne AI spenta e tetto: lì riprovare non serve).
   const passo = async (nome, extra) => {
     let r, j;
     for (let t = 0; t < 3; t++) {
       if (t) await new Promise((ok) => setTimeout(ok, t * 8000));
-      r = await esegui({ uid, cid, passo: nome, materia: b.materia, ...extra });
+      const t0 = Date.now();
+      r = await esegui({ uid, cid, passo: nome, materia: b.materia || L.materia, ...extra });
       j = await r.json().catch(() => ({}));
+      if (r.ok) await segnaTempo(nome, Date.now() - t0);
       if (r.ok || ["spenta", "tetto", "bad", "nessun caricamento"].includes(j.error)) break;
       console.error("riprovo il passaggio", nome, extra && extra.indice, j.error);
     }
@@ -94,13 +103,15 @@ export default async (req) => {
       }
       if (P.mappa && !d.mappa) { L.fase = "Disegno la mappa…"; await salva(); await passo("mappaT"); }
     }
-    L.fase = "Dispensa pronta"; L.fine = true; L.fatti = L.totali; await salva();
+    L.fase = "Dispensa pronta"; L.fine = true; L.fatti = L.totali; L.ripresa = null; await salva();
+    await conta(P.dispensa ? "dispensaPronta" : "testMappaPronti");
     const m = await leggiMeta(uid, cid).catch(() => null);
     await avvisa(uid, P.dispensa ? "Dispensa pronta ✓" : "Pronto ✓", (m && m.titolo) || "La tua dispensa è pronta: aprila e inizia a studiare.", "/?d=" + cid).catch(() => {});
   } catch (e) {
     L.errore = (e && e.codice) || "errore"; L.dove = L.fase; await salva();
+    await conta(L.errore === "tetto" ? "fermaTetto" : L.errore === "incompleta" ? "incompleta" : "fermaErrore");
     console.error("prepara", cid, L.errore);
-    if (L.errore !== "tetto" && L.errore !== "spenta") await avvisa(uid, "Preparazione ferma", "Apri UniLampo e premi «Riprendi da dove si è fermata».", "/?d=" + cid).catch(() => {});
+    if (L.errore !== "tetto" && L.errore !== "spenta" && riprese >= 3) await avvisa(uid, "Preparazione ferma", "Apri UniLampo e premi «Riprendi da dove si è fermata».", "/?d=" + cid).catch(() => {});
   }
 };
 export const config = { path: "/api/prepara", background: true };

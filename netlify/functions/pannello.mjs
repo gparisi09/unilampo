@@ -1,6 +1,7 @@
 import { store, json, chiavePropria, aiAccesa, controllaPin, oggi, tettoOggi } from "../lib/base.mjs";
 import * as R from "../lib/regole.mjs";
 import { chiaveOpenAI, viaGateway } from "../lib/openai.mjs";
+import { leggiGiorni } from "../lib/statistiche.mjs";
 
 // Pannello del titolare (/pannello): stato AI, interruttore, spesa e tester. Tutto dietro il PIN.
 export default async (req) => {
@@ -43,9 +44,17 @@ export default async (req) => {
   } catch {}
   tester.sort((a, b) => (b.agg || 0) - (a.agg || 0));
 
+  // chi usa l'app: persone attive (impronte dei codici, mai i codici), nuove, eventi
+  const gg = await leggiGiorni(30), unione = (lista) => new Set(lista.flatMap((g) => g.impronte)).size;
+  const somma = (lista) => lista.reduce((o, g) => { for (const [k, v] of Object.entries(g.eventi)) o[k] = (o[k] || 0) + v; return o; }, {});
+  const uso = {
+    oggi: gg[gg.length - 1].attivi, ieri: gg[gg.length - 2].attivi,
+    sette: unione(gg.slice(-7)), trenta: unione(gg), nuovi7: gg.slice(-7).reduce((a, g) => a + g.nuovi, 0), nuovi30: gg.reduce((a, g) => a + g.nuovi, 0),
+    giorni: gg.map((g) => ({ giorno: g.giorno, attivi: g.attivi, nuovi: g.nuovi })), eventi7: somma(gg.slice(-7)), eventi30: somma(gg),
+  };
   const ultimoErrore = await store("config").get("ultimoErrore", { type: "json" }).catch(() => null);
   return json({
-    ultimoErrore,
+    ultimoErrore, uso,
     accesa: await aiAccesa(), chiave: chiavePropria(), chiaveVoce: chiaveOpenAI(), voceGateway: viaGateway(), tetto: await tettoOggi(), tettoBase: R.TETTO_GIORNO, extraMax: R.EXTRA_MAX_GIORNO, oggi: og, giorni, tester,
     regole: { ECONOMICO: R.ECONOMICO, COSTOSO: R.COSTOSO, PREZZI: R.PREZZI, PREZZO_RICERCA: R.PREZZO_RICERCA, MAX_FONTI_PER_ARGOMENTO: R.MAX_FONTI_PER_ARGOMENTO, RICERCHE_PER_ARGOMENTO: R.RICERCHE_PER_ARGOMENTO, MAX_ARGOMENTI: R.MAX_ARGOMENTI },
   });
