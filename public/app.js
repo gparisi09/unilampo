@@ -21,6 +21,7 @@ function api(url, body, metodo) {
 
 // ---------- stato salvato ----------
 var S = (function () { try { return JSON.parse(localStorage.getItem('unilampo') || 'null'); } catch (e) { return null; } })();
+var PRIMA_VOLTA = !S || !S.uid; // nessun dato su questo telefono: schermata di benvenuto con accesso Google
 if (!S || !S.uid) S = { uid: 'u' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36).slice(-4), materie: [], caricamenti: [], risposte: {}, orali: [], creato: new Date().toISOString() };
 ['materie', 'caricamenti', 'orali'].forEach(function (k) { if (!Array.isArray(S[k])) S[k] = []; });
 if (!S.risposte) S.risposte = {};
@@ -477,16 +478,63 @@ function schedaAccount() {
 }
 function accessoGoogle(risp) {
   api('/api/accesso', { uid: S.uid, credential: risp.credential }).then(function (x) {
-    if (!x.cambia) { S.account = { email: x.email }; if (!S.nome && x.nome) S.nome = x.nome; salva(); chiudiSheet(); toast('Fatto: i tuoi dati sono collegati a ' + x.email); rerender(); return; }
+    if (!x.cambia) { S.account = { email: x.email }; if (!S.nome && x.nome) S.nome = x.nome; salva(); chiudiSheet(); var eraBenv = chiudiBenvenuto(); toast(eraBenv ? (x.nuovo ? 'Benvenuto su UniLampo!' : 'Bentornato!') : 'Fatto: i tuoi dati sono collegati a ' + x.email); rerender(); return; }
     // l'account era già collegato a un altro codice: il server ha UNITO i dati di questo telefono all'account (niente si perde)
     var vecchio = S.uid;
     api('/api/dati?uid=' + x.uid).then(function (d) {
       S = d.data || { uid: x.uid, materie: [], caricamenti: [], risposte: {}, orali: [] }; S.uid = x.uid; S.account = { email: x.email }; S.codiciPrecedenti = (S.codiciPrecedenti || []).concat([vecchio]).slice(-10);
-      JOBS = {}; SEGUO = {}; salva(); chiudiSheet();
-      toast(x.unito && (x.unito.dispense || x.unito.materie) ? 'Fatto: ho unito i dati di questo telefono al tuo account (' + x.unito.dispense + (x.unito.dispense === 1 ? ' dispensa' : ' dispense') + ')' : 'Bentornata: dati caricati');
+      JOBS = {}; SEGUO = {}; salva(); chiudiSheet(); chiudiBenvenuto();
+      toast(x.unito && (x.unito.dispense || x.unito.materie) ? 'Fatto: ho unito i dati di questo telefono al tuo account (' + x.unito.dispense + (x.unito.dispense === 1 ? ' dispensa' : ' dispense') + ')' : 'Fatto: ritrovi qui i tuoi dati');
       S.caricamenti.forEach(function (k) { dispCarica(k.id).then(function () { if (cur.view === 'studia') rerender(); }); }); mostra('studia');
     });
   }).catch(function () { toast('Accesso non riuscito: riprova.'); });
+}
+
+// ---------- BENVENUTO: accesso con Google obbligatorio per chi è nuovo ----------
+var DOPO_BENV = [];
+function gIcona() { return '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>'; }
+function serveBenvenuto() { return !!AI.google && !S.account && !S.materie.length && !S.caricamenti.length; } // nessun account e niente dati: è nuovo
+function mostraBenvenuto() {
+  if ($('benv')) return;
+  var d = document.createElement('div'); d.id = 'benv'; d.className = 'benv'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Benvenuto su UniLampo');
+  d.innerHTML = '<div class="benv-in"><svg class="benv-ico" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1E4FD8"/><path d="M36 8 18 36h12l-4 20 20-30H34z" fill="#E4F2FC"/></svg>' +
+    '<h1>Benvenuto su <span>UniLampo</span></h1><p class="benv-sub">Carichi gli appunti, ti prepariamo dispense, test e orale. Studi in un lampo.</p>' +
+    '<div class="benv-f"><div><b>📄</b>Dispense fedeli ai tuoi appunti, pagina per pagina</div><div><b>✅</b>Test a crocette e simulazione d\'esame</div><div><b>🎙️</b>Orale a voce con voto in trentesimi</div></div>' +
+    '<div class="benv-sp"></div><div class="benv-gb" id="benv-accedi"><span class="spin"></span></div>' +
+    '<div class="benv-small">Non sei registrato?</div><div class="benv-gb" id="benv-reg"></div><div class="benv-note">È lo stesso account: al primo accesso lo creiamo noi.</div>' +
+    '<button type="button" class="benv-link" id="benv-cod">Hai un codice UniLampo? Entra con il codice</button>' +
+    '<div class="benv-leg">Continuando accetti l\'<a href="/privacy" target="_blank" rel="noopener">informativa sulla privacy</a>. Salviamo solo la tua email.</div></div>';
+  document.body.appendChild(d); document.body.style.overflow = 'hidden';
+  $('benv-cod').onclick = schedaCodice;
+  caricaGoogle().then(function () {
+    google.accounts.id.initialize({ client_id: AI.google, callback: accessoGoogle, auto_select: false, use_fedcm_for_prompt: true });
+    var w = Math.min(340, window.innerWidth - 48);
+    var a = $('benv-accedi'), r = $('benv-reg'); if (!a) return; a.innerHTML = ''; r.innerHTML = '';
+    google.accounts.id.renderButton(a, { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signin_with', locale: 'it', width: w });
+    google.accounts.id.renderButton(r, { theme: 'outline', size: 'large', shape: 'pill', text: 'signup_with', locale: 'it', width: w });
+  }).catch(function () { var a = $('benv-accedi'); if (a) a.innerHTML = '<div class="benv-note" style="color:var(--kob)">Non riesco a caricare Google: controlla la connessione e <a href="/">riprova</a>.</div>'; });
+}
+function chiudiBenvenuto() {
+  var d = $('benv'); if (!d) return false;
+  d.remove(); document.body.style.overflow = ''; PRIMA_VOLTA = false;
+  var f = DOPO_BENV; DOPO_BENV = []; f.forEach(function (x) { try { x(); } catch (e) {} });
+  return true;
+}
+function dopoBenvenuto(f) { if ($('benv')) DOPO_BENV.push(f); else f(); }
+// Chi usa già l'app con il codice: un invito, una volta sola. "Più tardi" non lo ripropone.
+function invitoGoogle() {
+  if (!AI.google || S.account || S.invitoGoogle || $('benv') || (!S.materie.length && !S.caricamenti.length)) return;
+  S.invitoGoogle = Date.now(); salva(); // si mostra una volta sola, comunque venga chiuso
+  var nm = S.materie.length, nd = S.caricamenti.length;
+  var cosa = (nm ? nm + (nm === 1 ? ' materia' : ' materie') : '') + (nm && nd ? ' e ' : '') + (nd ? nd + (nd === 1 ? ' dispensa' : ' dispense') : '');
+  sheet('<span class="lab">Novità</span><h2 style="font-size:24px">Salva i tuoi progressi con Google</h2><span style="font-size:15px">' + (nm + nd === 1 ? 'La tua ' : 'Le tue ') + cosa + (nm + nd === 1 ? ' resta qui e viene collegata' : ' restano qui e vengono collegate') + ' al tuo account. Se cambi telefono, ritrovi tutto.</span><div id="g-btn" style="display:flex;justify-content:center;min-height:44px"><span class="spin"></span></div><span class="note">Il tuo codice continua a funzionare. Salviamo solo la tua email.</span><button class="btn ghost" data-close style="color:var(--blu2)">Più tardi</button>', function (r) {
+    r.querySelector('[data-close]').onclick = chiudiSheet;
+    caricaGoogle().then(function () {
+      google.accounts.id.initialize({ client_id: AI.google, callback: accessoGoogle, auto_select: false, use_fedcm_for_prompt: true });
+      var b = $('g-btn'); if (!b) return; b.innerHTML = '';
+      google.accounts.id.renderButton(b, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', locale: 'it', width: Math.min(320, window.innerWidth - 60) });
+    }).catch(function () { var b = $('g-btn'); if (b) b.innerHTML = '<span class="note">Non riesco a caricare Google: riprova più tardi.</span>'; });
+  });
 }
 
 // ---------- PROMEMORIA giornaliero ----------
@@ -648,10 +696,11 @@ function schedaCodice() {
   sheet('<h2 style="font-size:22px">Il tuo codice</h2><span style="font-size:14px">Con questo codice ritrovi materie, dispense e progressi su un altro telefono.</span><b style="font-family:\'Bricolage Grotesque\';font-size:22px;user-select:all">' + esc(S.uid) + '</b>' +
     '<div class="field"><label for="s-cod">Usa un altro codice</label><input id="s-cod" placeholder="u…" autocomplete="off" autocapitalize="off"></div><button class="btn" id="s-usa">Passa a questo codice</button><button class="btn ghost" id="s-nuovo" style="color:var(--blu)">Crea un codice nuovo, vuoto</button><span class="note" style="font-size:12.5px">Cambiando codice, i dati del codice di prima restano salvati: chi ha quel codice li ritrova.</span><button class="btn ghost" data-close style="color:var(--blu2)">Chiudi</button>', function (r) {
     r.querySelector('[data-close]').onclick = chiudiSheet;
+    if ($('benv')) { r.querySelector('#s-nuovo').style.display = 'none'; r.querySelector('h2').textContent = 'Entra con il codice'; var sp = r.querySelector('h2').nextElementSibling; sp.textContent = 'Scrivi il codice che trovi in fondo all\'app, sul telefono dove hai già studiato.'; sp.nextElementSibling.style.display = 'none'; r.querySelector('label[for=s-cod]').textContent = 'Il tuo codice'; r.querySelector('#s-usa').textContent = 'Entra'; r.querySelector('.note').style.display = 'none'; }
     r.querySelector('#s-nuovo').onclick = function () { if (confirm('Crei un codice nuovo e riparti da zero su questo telefono?')) usaCodiceNuovo(); };
     r.querySelector('#s-usa').onclick = function () {
       var c = $('s-cod').value.trim().toLowerCase(); if (!/^u[a-z0-9]{8,30}$/.test(c)) return toast('Codice non valido.');
-      api('/api/dati?uid=' + c).then(function (x) { if (!x.data) { if (confirm('Nessun dato con il codice ' + c + '. Lo uso come tuo codice nuovo, partendo da zero?')) usaCodiceNuovo(c); return; } S = x.data; S.uid = c; try { localStorage.setItem('unilampo', JSON.stringify(S)); } catch (e) {} chiudiSheet(); toast('Fatto: dati caricati'); S.caricamenti.forEach(function (k) { dispCarica(k.id).then(function () { if (cur.view === 'studia') rerender(); }); }); mostra('studia'); }).catch(function () { toast('Non riesco a controllare il codice.'); });
+      api('/api/dati?uid=' + c).then(function (x) { if (!x.data) { if ($('benv')) return toast('Nessun dato con questo codice: controlla di averlo scritto bene.'); if (confirm('Nessun dato con il codice ' + c + '. Lo uso come tuo codice nuovo, partendo da zero?')) usaCodiceNuovo(c); return; } S = x.data; S.uid = c; try { localStorage.setItem('unilampo', JSON.stringify(S)); } catch (e) {} chiudiSheet(); chiudiBenvenuto(); toast('Fatto: dati caricati'); S.caricamenti.forEach(function (k) { dispCarica(k.id).then(function () { if (cur.view === 'studia') rerender(); }); }); mostra('studia'); }).catch(function () { toast('Non riesco a controllare il codice.'); });
     };
   });
 }
@@ -1414,10 +1463,11 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 // ---------- avvio ----------
 leggiStato().then(function () {
   rerender();
+  if (serveBenvenuto()) mostraBenvenuto(); else setTimeout(invitoGoogle, 1500);
   if (S.notifiche && 'Notification' in window && Notification.permission === 'granted' && AI.vapid) iscrivi().catch(function () {});
 });
 var daGruppo = (location.search.match(/[?&]g=([A-Za-z0-9]{6,12})/) || [])[1], daLink = (location.search.match(/[?&]s=([a-z2-9]{10,20})/) || [])[1], aGruppo = (location.search.match(/[?&]gr=([a-z2-9]{8,16})/) || [])[1];
-if (daGruppo || daLink || aGruppo) { history.replaceState(null, '', '/'); setTimeout(function () { if (aGruppo) mostra('gruppi', aGruppo); else if (daGruppo) { mostra('gruppi'); entraGruppo(daGruppo.toUpperCase()); } else apriLinkCondiviso(daLink); }, 400); }
+if (daGruppo || daLink || aGruppo) { history.replaceState(null, '', '/'); setTimeout(function () { dopoBenvenuto(function () { if (aGruppo) mostra('gruppi', aGruppo); else if (daGruppo) { mostra('gruppi'); entraGruppo(daGruppo.toUpperCase()); } else apriLinkCondiviso(daLink); }); }, 700); }
 var daNotifica = (location.search.match(/[?&]d=([a-z0-9-]{4,60})/) || [])[1];
 if (daNotifica) { history.replaceState(null, '', '/'); setTimeout(function () { if (S.caricamenti.some(function (c) { return c.id === daNotifica; })) mostra('dispensa', daNotifica); }, 300); }
 // Al rientro nell'app ricarica in silenzio le dispense dal server (servono a test, orale e ripasso).
