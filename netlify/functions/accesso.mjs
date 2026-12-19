@@ -1,4 +1,5 @@
 import { store, json, uidOk } from "../lib/base.mjs";
+import { unisci } from "../lib/unisci.mjs";
 
 // Accesso con Google: collega l'account Google al codice dei dati, così chi cambia o perde il telefono ritrova tutto.
 // Il token di Google si verifica sul server di Google; si salvano solo l'identificativo dell'account, l'email e il codice.
@@ -16,8 +17,16 @@ export default async (req) => {
   const email = t.email_verified === "true" || t.email_verified === true ? String(t.email || "") : "";
   const nome = String(t.given_name || t.name || "").slice(0, 40);
   if (gia && gia.uid) {
-    gia.ultimo = ora; if (email) gia.email = email; await st.setJSON(k, gia);
-    return json({ uid: gia.uid, email: gia.email || email, nome, nuovo: false, cambia: gia.uid !== b.uid });
+    gia.ultimo = ora; if (email) gia.email = email;
+    // questo telefono aveva un altro codice: se ci sono dati, si UNISCONO all'account (copia: il vecchio codice resta intatto)
+    let unito = null;
+    if (gia.uid !== b.uid) {
+      const qui = await store("utenti").get(b.uid, { type: "json" }).catch(() => null);
+      if (qui && ((qui.materie || []).length || (qui.caricamenti || []).length || Object.keys(qui.risposte || {}).length)) unito = await unisci(b.uid, gia.uid);
+      gia.vecchi = [...new Set([...(gia.vecchi || []), b.uid])].slice(-20);
+    }
+    await st.setJSON(k, gia);
+    return json({ uid: gia.uid, email: gia.email || email, nome, nuovo: false, cambia: gia.uid !== b.uid, unito });
   }
   await st.setJSON(k, { uid: b.uid, email, creato: ora, ultimo: ora });
   await st.set("u/" + b.uid, t.sub);

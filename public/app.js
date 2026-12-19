@@ -466,7 +466,7 @@ function schedaAccount() {
       $('ac-esci').onclick = function () { if (!confirm('Uscire? Su questo telefono riparti vuota; i tuoi dati restano nel tuo account Google.')) return; try { google.accounts.id.disableAutoSelect(); } catch (e) {} usaCodiceNuovo(); };
     });
   }
-  sheet('<span class="lab">Non perdere i tuoi progressi</span><h2 style="font-size:23px">Entra con Google</h2><span style="font-size:14.5px">Cambi telefono o lo perdi? Rientri con il tuo account Google e ritrovi materie, dispense, risposte e gruppi. Niente password nuove da ricordare.</span><div id="g-btn" style="display:flex;justify-content:center;min-height:44px"><span class="spin"></span></div><span class="note">Tutto quello che hai già fatto su questo telefono resta e viene collegato al tuo account. Salviamo solo la tua email, per riconoscerti.</span><button class="btn ghost" data-close style="color:var(--blu2)">Non ora</button>', function (r) {
+  sheet('<span class="lab">Non perdere i tuoi progressi</span><h2 style="font-size:23px">Entra con Google</h2><span style="font-size:14.5px">Cambi telefono o lo perdi? Rientri con il tuo account Google e ritrovi materie, dispense, risposte e gruppi. Niente password nuove da ricordare.</span><div id="g-btn" style="display:flex;justify-content:center;min-height:44px"><span class="spin"></span></div><span class="note">Non perdi niente: quello che hai fatto su questo telefono resta e viene unito al tuo account, anche se l\'avevi già usato su un altro telefono. Il tuo codice continua a funzionare. Salviamo solo la tua email, per riconoscerti.</span><button class="btn ghost" data-close style="color:var(--blu2)">Non ora</button>', function (r) {
     r.querySelector('[data-close]').onclick = chiudiSheet;
     caricaGoogle().then(function () {
       google.accounts.id.initialize({ client_id: AI.google, callback: accessoGoogle, auto_select: false, cancel_on_tap_outside: true, use_fedcm_for_prompt: true });
@@ -478,12 +478,12 @@ function schedaAccount() {
 function accessoGoogle(risp) {
   api('/api/accesso', { uid: S.uid, credential: risp.credential }).then(function (x) {
     if (!x.cambia) { S.account = { email: x.email }; if (!S.nome && x.nome) S.nome = x.nome; salva(); chiudiSheet(); toast('Fatto: i tuoi dati sono collegati a ' + x.email); rerender(); return; }
-    // l'account era già collegato a un altro codice: carico quei dati
-    var qui = (S.caricamenti || []).length + (S.materie || []).length;
-    if (qui && !confirm('Con questo account Google hai già dei dati salvati. Li apro qui? Quello che hai fatto su questo telefono resta sul codice ' + S.uid + '.')) return;
+    // l'account era già collegato a un altro codice: il server ha UNITO i dati di questo telefono all'account (niente si perde)
+    var vecchio = S.uid;
     api('/api/dati?uid=' + x.uid).then(function (d) {
-      S = d.data || { uid: x.uid, materie: [], caricamenti: [], risposte: {}, orali: [] }; S.uid = x.uid; S.account = { email: x.email };
-      JOBS = {}; SEGUO = {}; salva(); chiudiSheet(); toast('Bentornata: dati caricati');
+      S = d.data || { uid: x.uid, materie: [], caricamenti: [], risposte: {}, orali: [] }; S.uid = x.uid; S.account = { email: x.email }; S.codiciPrecedenti = (S.codiciPrecedenti || []).concat([vecchio]).slice(-10);
+      JOBS = {}; SEGUO = {}; salva(); chiudiSheet();
+      toast(x.unito && (x.unito.dispense || x.unito.materie) ? 'Fatto: ho unito i dati di questo telefono al tuo account (' + x.unito.dispense + (x.unito.dispense === 1 ? ' dispensa' : ' dispense') + ')' : 'Bentornata: dati caricati');
       S.caricamenti.forEach(function (k) { dispCarica(k.id).then(function () { if (cur.view === 'studia') rerender(); }); }); mostra('studia');
     });
   }).catch(function () { toast('Accesso non riuscito: riprova.'); });
