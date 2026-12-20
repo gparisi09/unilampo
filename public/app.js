@@ -494,25 +494,57 @@ function accessoGoogle(risp) {
 var DOPO_BENV = [];
 function gIcona() { return '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>'; }
 function serveBenvenuto() { return !!AI.google && !S.account && !S.materie.length && !S.caricamenti.length; } // nessun account e niente dati: è nuovo
+// Onde del benvenuto: 5 strati separati (ognuno è un livello che il telefono muove con la GPU: animazione fluida).
+// [y della cresta, ampiezza, sfasamento, colore sinistra, colore destra]
+var ONDE = [[215, 38, 40, '#3F73FF', '#2E5BF0'], [300, 46, 190, '#8F7CFF', '#5E86FF'], [385, 40, 90, '#B4DCFF', '#86BEFF'], [468, 50, 230, '#4F8DFF', '#3566F2'], [552, 36, 140, '#2A57E8', '#1E46D2']];
+function pathOnda(y, a, f) { // onda morbida, larga molto più dello schermo: ruotandola non si vedono mai i bordi
+  var L = 280, x = -560, su = true, d = 'M' + x + ' ' + (y - a);
+  for (; x < 960; x += L) { var y0 = su ? y - a : y + a, y1 = su ? y + a : y - a; d += ' C' + (x + L * 0.38) + ' ' + y0 + ' ' + (x + L * 0.62) + ' ' + y1 + ' ' + (x + L) + ' ' + y1; su = !su; }
+  return d + ' V1500 H-560Z';
+}
 function mostraBenvenuto() {
   if ($('benv')) return;
+  var piano = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   var d = document.createElement('div'); d.id = 'benv'; d.className = 'benv'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Benvenuto su UniLampo');
-  d.innerHTML = '<div class="benv-in"><svg class="benv-ico" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1E4FD8"/><path d="M36 8 18 36h12l-4 20 20-30H34z" fill="#E4F2FC"/></svg>' +
-    '<h1>Benvenuto su <span>UniLampo</span></h1><p class="benv-sub">Carichi gli appunti, ti prepariamo dispense, test e orale. Studi in un lampo.</p>' +
-    '<div class="benv-f"><div><b>📄</b>Dispense fedeli ai tuoi appunti, pagina per pagina</div><div><b>✅</b>Test a crocette e simulazione d\'esame</div><div><b>🎙️</b>Orale a voce con voto in trentesimi</div></div>' +
-    '<div class="benv-sp"></div><div class="benv-gb" id="benv-accedi"><span class="spin"></span></div>' +
-    '<div class="benv-small">Non sei registrato?</div><div class="benv-gb" id="benv-reg"></div><div class="benv-note">È lo stesso account: al primo accesso lo creiamo noi.</div>' +
-    '<button type="button" class="benv-link" id="benv-cod">Hai un codice UniLampo? Entra con il codice</button>' +
-    '<div class="benv-leg">Continuando accetti l\'<a href="/privacy" target="_blank" rel="noopener">informativa sulla privacy</a>. Salviamo solo la tua email.</div></div>';
+  var onde = ONDE.map(function (o, i) { var n = i + 1; return '<div class="onda-w ow' + n + '"><svg class="onda w' + n + '" viewBox="0 0 400 860" preserveAspectRatio="xMidYMin slice" aria-hidden="true"><defs><linearGradient id="og' + n + '" x1="0" y1="0" x2="1" y2=".35"><stop offset="0" stop-color="' + o[3] + '"/><stop offset="1" stop-color="' + o[4] + '"/></linearGradient></defs><path transform="translate(' + (-o[2]) + ' 0)" d="' + pathOnda(o[0], o[1], o[2]) + '" fill="url(#og' + n + ')"/></svg></div>'; }).join('');
+  var g = '<svg width="20" height="20" viewBox="0 0 64 64" aria-hidden="true"><path d="M36 8 18 36h12l-4 20 20-30H34z" fill="#1E4FD8"/></svg>';
+  d.innerHTML = '<div class="benv-cielo">' + onde + '</div>' +
+    '<div class="benv-logo"><i><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#fff"/><path d="M36 8 18 36h12l-4 20 20-30H34z" fill="#1E4FD8"/></svg></i><span>UniLampo</span></div>' +
+    '<button type="button" class="benv-back" data-vai="acc" aria-label="Torna ad Accedi">← Indietro</button>' +
+    '<div class="benv-tit"><div class="t-acc"><h1>Benvenuto su<br>UniLampo</h1><p>Accedi e riprendi da dove eri rimasto.</p></div>' +
+    '<div class="t-reg" aria-hidden="true"><h1>Crea il tuo<br>account</h1><p>Gratis, con un tocco. Poi studi in un lampo.</p></div></div>' +
+    '<div class="benv-sheet"><div class="benv-pan">' +
+      '<div class="p-acc"><div class="bs-lab">Accedi</div><div class="benv-gb" id="benv-accedi"><span class="spin"></span></div>' +
+        '<div class="bs-or"><span>oppure</span></div><button type="button" class="bs-cod" id="benv-cod">' + g + 'Entra con il codice UniLampo</button>' +
+        '<div class="bs-foot">Non hai un account? <button type="button" data-vai="reg">Registrati</button></div></div>' +
+      '<div class="p-reg" aria-hidden="true"><div class="bs-f"><div><b>📄</b>Dispense fedeli ai tuoi appunti</div><div><b>✅</b>Test e simulazione d\'esame</div><div><b>🎙️</b>Orale a voce con voto in trentesimi</div></div>' +
+        '<div class="benv-gb" id="benv-reg"></div>' +
+        '<div class="bs-foot">Hai già un account? <button type="button" data-vai="acc">Accedi</button></div></div>' +
+    '</div><div class="benv-leg">Continuando accetti l\'<a href="/privacy" target="_blank" rel="noopener">informativa sulla privacy</a>. Salviamo solo la tua email.</div></div>';
   document.body.appendChild(d); document.body.style.overflow = 'hidden';
   $('benv-cod').onclick = schedaCodice;
+  var vai = function (m) {
+    d.classList.toggle('reg', m === 'reg');
+    d.querySelector('.t-acc').setAttribute('aria-hidden', m === 'reg'); d.querySelector('.t-reg').setAttribute('aria-hidden', m !== 'reg');
+    d.querySelector('.p-acc').setAttribute('aria-hidden', m === 'reg'); d.querySelector('.p-reg').setAttribute('aria-hidden', m !== 'reg');
+  };
+  d.querySelectorAll('[data-vai]').forEach(function (b) { b.onclick = function () { vai(b.dataset.vai); }; });
+  // Ingresso: logo che compare, onde che entrano in diagonale, foglio che sale. Un tocco salta l'animazione.
+  var fasi = function (n) { for (var i = 1; i <= n; i++) d.classList.add('f' + i); };
+  if (piano) fasi(3);
+  else {
+    var t = [];
+    requestAnimationFrame(function () { requestAnimationFrame(function () { fasi(1); }); });
+    t.push(setTimeout(function () { fasi(2); }, 700), setTimeout(function () { fasi(3); }, 1250));
+    d.addEventListener('pointerdown', function salta() { t.forEach(clearTimeout); fasi(3); d.removeEventListener('pointerdown', salta); }, { once: true });
+  }
   caricaGoogle().then(function () {
     google.accounts.id.initialize({ client_id: AI.google, callback: accessoGoogle, auto_select: false, use_fedcm_for_prompt: true });
-    var w = Math.min(340, window.innerWidth - 48);
+    var w = Math.min(360, window.innerWidth - 48);
     var a = $('benv-accedi'), r = $('benv-reg'); if (!a) return; a.innerHTML = ''; r.innerHTML = '';
     google.accounts.id.renderButton(a, { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signin_with', locale: 'it', width: w });
-    google.accounts.id.renderButton(r, { theme: 'outline', size: 'large', shape: 'pill', text: 'signup_with', locale: 'it', width: w });
-  }).catch(function () { var a = $('benv-accedi'); if (a) a.innerHTML = '<div class="benv-note" style="color:var(--kob)">Non riesco a caricare Google: controlla la connessione e <a href="/">riprova</a>.</div>'; });
+    google.accounts.id.renderButton(r, { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signup_with', locale: 'it', width: w });
+  }).catch(function () { var a = $('benv-accedi'); if (a) a.innerHTML = '<div class="bs-err">Non riesco a caricare Google: controlla la connessione e <a href="/">riprova</a>.</div>'; });
 }
 function chiudiBenvenuto() {
   var d = $('benv'); if (!d) return false;
