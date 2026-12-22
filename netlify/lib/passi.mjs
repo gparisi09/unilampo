@@ -168,7 +168,7 @@ export async function esegui(b) {
     ricerche: passo === "ricerca" ? RICERCHE_PER_ARGOMENTO : passo === "approfondisci" ? RICERCHE_APPROFONDISCI : 0,
     cacheLetta: false,
   });
-  const cap = await puoSpendere(stima.usd);
+  const cap = await puoSpendere(stima.usd, uid);
   if (!cap.ok) return json({ error: "tetto", speso: cap.speso, tetto: cap.tetto }, 429);
 
   // --- cache condivisa: stesso input, stessa risposta, nessuna spesa
@@ -227,7 +227,7 @@ export async function esegui(b) {
       chiamata.istruzioni += "\n\n" + FORMATO;
       // Se la risposta è troppo lunga o non leggibile, si riprova da soli una volta chiedendo testi più corti.
       let r = await chiedi(chiamata), o = null;
-      usd = r.usd; await registraSpesa(passo, r.usd, r.ricerche);
+      usd = r.usd; await registraSpesa(passo, r.usd, r.ricerche, uid);
       try { o = leggiJSON(r.text); } catch {}
       if (!o) {
         console.error("riprovo più corto", passo, r.stop, r.text.slice(0, 300));
@@ -235,7 +235,7 @@ export async function esegui(b) {
           istruzioni: chiamata.istruzioni + "\n\nIMPORTANTE: la risposta precedente era troppo lunga o non valida. Sii molto più sintetico: frasi brevi, al massimo la metà dei testi, e chiudi sempre il JSON." };
         if (passo === "ricerca" || passo === "approfondisci") corta.testo = chiamata.testo + "\n\nRISULTATI GIÀ TROVATI (usa solo questi indirizzi):\n" + (r.trovate || []).map((t) => `- ${t.titolo}: ${t.url}`).join("\n");
         const r2 = await chiedi(corta);
-        usd += r2.usd; await registraSpesa(passo, r2.usd, r2.ricerche);
+        usd += r2.usd; await registraSpesa(passo, r2.usd, r2.ricerche, uid);
         try { o = leggiJSON(r2.text); } catch {}
         if (!o) {
           const motivo = r2.stop === "max_tokens" ? "risposta troppo lunga anche accorciata" : "risposta non leggibile";

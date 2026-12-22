@@ -21,7 +21,7 @@ export default async (req) => {
   const n = Number(b.n);
   if (!uidOk(b.uid) || !lottoOk(b.lotto) || !(n >= 1 && n <= MAX_FOTO)) return json({ error: "bad" }, 400);
   if (!(await aiAccesa())) return json({ error: "spenta" }, 503);
-  if (!(await puoSpendere(0.004)).ok) return json({ error: "tetto" }, 429);
+  if (!(await puoSpendere(0.004, b.uid)).ok) return json({ error: "tetto" }, 429);
   const img = String(b.img || "").replace(/^data:image\/\w+;base64,/, "");
   if (img.length < 2000 || img.length > 4.5e6) return json({ error: "foto" }, 400);
   await st.set(`${b.uid}/${b.lotto}/img/${n}`, img);

@@ -30,7 +30,7 @@ export default async (req) => {
     const testo = `Materia: ${s(b.materia, 120)}\n\nTRACCE D'ESAME DEL PROFESSORE:${tracce.slice(0, 40000)}\n\nCONTENUTI DELLE DISPENSE:${dispense.replace(/\[\[[gcru]\|([^\]]*)\]\]/g, "$1").replace(/\[p\.[^\]]*\]|\[\d+\]/g, "").slice(0, 60000)}`;
     let o = null;
     for (let t = 0; t < 2 && !o; t++) {
-      try { const r = await chiedi({ modello: ECONOMICO, istruzioni: ISTRUZIONI, testo, max: 9000 }); await registraSpesa("tracce", r.usd); o = leggiJSON(r.text); } catch (e) { console.error("tracce", e.message); }
+      try { const r = await chiedi({ modello: ECONOMICO, istruzioni: ISTRUZIONI, testo, max: 9000 }); await registraSpesa("tracce", r.usd, 0, b.uid); o = leggiJSON(r.text); } catch (e) { console.error("tracce", e.message); }
     }
     if (!o) throw new Error("lettura");
     const domande = (Array.isArray(o.domande) ? o.domande : []).map((q) => ({ testo: s(q && q.testo, 400), opzioni: (Array.isArray(q && q.opzioni) ? q.opzioni : []).slice(0, 4).map((x) => s(x, 200)), giusta: Number(q && q.giusta) || 0, spiegazione: s(q && q.spiegazione, 300), argomento: s(q && q.argomento, 80) }))

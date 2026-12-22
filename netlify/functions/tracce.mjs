@@ -33,7 +33,7 @@ export default async (req) => {
   }
   if (b.azione === "prepara") {
     if (!(await aiAccesa())) return json({ error: "spenta" }, 503);
-    if (!(await puoSpendere(0.02)).ok) return json({ error: "tetto" }, 429);
+    if (!(await puoSpendere(0.02, b.uid)).ok) return json({ error: "tetto" }, 429);
     await st.setJSON(`${b.uid}/${b.mid}/lavoro`, { inizio: Date.now(), fine: false, errore: "" });
     const base = process.env.URL || new URL(req.url).origin;
     await fetch(base + "/api/tracce-prepara", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uid: b.uid, mid: b.mid, materia: s(b.materia, 120), cids: (Array.isArray(b.cids) ? b.cids : []).filter(idOk).slice(0, 12) }) }).catch(() => {});

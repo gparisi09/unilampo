@@ -1,4 +1,4 @@
-import { store, json, chiavePropria, aiAccesa, controllaPin, oggi, tettoOggi } from "../lib/base.mjs";
+import { store, json, chiavePropria, aiAccesa, controllaPin, oggi, tettoOggi, spesaDel } from "../lib/base.mjs";
 import * as R from "../lib/regole.mjs";
 import { chiaveOpenAI, viaGateway } from "../lib/openai.mjs";
 import { leggiGiorni } from "../lib/statistiche.mjs";
@@ -8,7 +8,7 @@ export default async (req) => {
   if (req.method !== "POST") return json({ error: "method" }, 405);
   let b;
   try { b = await req.json(); } catch { return json({ error: "bad" }, 400); }
-  const e = controllaPin(req, b.pin);
+  const e = await controllaPin(req, b.pin);
   if (e) return json({ error: e }, e === "troppi" ? 429 : 403);
 
   if (b.azione === "interruttore") {
@@ -23,10 +23,10 @@ export default async (req) => {
   }
 
   // spesa: oggi e ultimi 7 giorni
-  const sp = store("spesa"), giorni = [];
+  const giorni = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(Date.now() - i * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
-    const g = (await sp.get(d, { type: "json" }).catch(() => null)) || { usd: 0, voci: {} };
+    const g = await spesaDel(d).catch(() => ({ usd: 0, voci: {} }));
     giorni.push({ giorno: d, usd: g.usd, voci: g.voci });
   }
   const og = giorni.find((g) => g.giorno === oggi()) || giorni[giorni.length - 1];
@@ -39,7 +39,8 @@ export default async (req) => {
       const d = await ut.get(x.key, { type: "json" }).catch(() => null);
       if (!d) continue;
       const risposte = Object.values(d.risposte || {}).reduce((a, r) => a + (r.ok || 0) + (r.ko || 0), 0);
-      tester.push({ codice: x.key, materie: (d.materie || []).length, dispense: (d.caricamenti || []).filter((c) => c.stato === "pronta").length, caricamenti: (d.caricamenti || []).length, risposte, orali: (d.orali || []).length, agg: d.agg || null });
+      // Solo l'inizio del codice: il codice intero apre (e cancella) i dati dello studente, nel pannello basta riconoscerlo.
+      tester.push({ codice: x.key.slice(0, 5) + "…", materie: (d.materie || []).length, dispense: (d.caricamenti || []).filter((c) => c.stato === "pronta").length, caricamenti: (d.caricamenti || []).length, risposte, orali: (d.orali || []).length, agg: d.agg || null });
     }
   } catch {}
   tester.sort((a, b) => (b.agg || 0) - (a.agg || 0));

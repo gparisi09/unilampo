@@ -12,6 +12,14 @@ var FONTI_VIS = {};
 function nomeSito(f) { var x = f.sito || String(f.url || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0]; return x.length > 22 ? x.slice(0, 21) + '…' : x; }
 function toast(t) { var e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { e.classList.remove('on'); }, 2600); }
 function nid(p) { return (p || '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+// Codice dello studente: è la sua unica chiave (legge, scrive e cancella i suoi dati), quindi si crea con il
+// generatore casuale sicuro del telefono e non con Math.random, che non è fatto per i segreti.
+// 'u' + 16 caratteri a-z0-9; i codici vecchi restano validi (il server accetta da 8 a 30 caratteri).
+function nuovoCodice() {
+  var a = 'abcdefghijklmnopqrstuvwxyz0123456789', c = 'u', b = new Uint8Array(1);
+  while (c.length < 17) { crypto.getRandomValues(b); if (b[0] < 252) c += a[b[0] % 36]; } // 252 = 7 × 36: nessuna lettera più probabile delle altre
+  return c;
+}
 function giorno(d) { var x = d ? new Date(d) : new Date(); return x.toLocaleDateString('sv-SE'); }
 function traGiorni(n) { var d = new Date(); d.setDate(d.getDate() + n); return giorno(d); }
 function api(url, body, metodo) {
@@ -22,7 +30,7 @@ function api(url, body, metodo) {
 // ---------- stato salvato ----------
 var S = (function () { try { return JSON.parse(localStorage.getItem('unilampo') || 'null'); } catch (e) { return null; } })();
 var PRIMA_VOLTA = !S || !S.uid; // nessun dato su questo telefono: schermata di benvenuto con accesso Google
-if (!S || !S.uid) S = { uid: 'u' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36).slice(-4), materie: [], caricamenti: [], risposte: {}, orali: [], creato: new Date().toISOString() };
+if (!S || !S.uid) S = { uid: nuovoCodice(), materie: [], caricamenti: [], risposte: {}, orali: [], creato: new Date().toISOString() };
 ['materie', 'caricamenti', 'orali'].forEach(function (k) { if (!Array.isArray(S[k])) S[k] = []; });
 if (!S.risposte) S.risposte = {};
 var syncT = null;
@@ -720,7 +728,7 @@ function aggiungiParte(x) {
   if (cur.view === 'dispensa') mostra('studia');
 }
 function usaCodiceNuovo(c) {
-  c = c || ('u' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36).slice(-4));
+  c = c || nuovoCodice();
   S = { uid: c, materie: [], caricamenti: [], risposte: {}, orali: [], creato: new Date().toISOString() };
   JOBS = {}; SEGUO = {}; salva(); chiudiSheet(); toast('Il tuo codice ora è ' + c); mostra('studia');
 }

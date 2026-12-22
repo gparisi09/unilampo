@@ -18,12 +18,12 @@ export default async (req) => {
       const n = coda.shift(), kImg = `${b.uid}/${b.lotto}/img/${n}`, kR = `${b.uid}/${b.lotto}/r/${n}`;
       const img = await st.get(kImg).catch(() => null);
       if (!img) continue;
-      if (!(await puoSpendere(0.004)).ok) { await st.setJSON(kR, { errore: "tetto", leggibile: false }); continue; }
+      if (!(await puoSpendere(0.004, b.uid)).ok) { await st.setJSON(kR, { errore: "tetto", leggibile: false }); continue; }
       let ris = null;
       for (let t = 0; t < 2 && !ris; t++) {
         try {
           const r = await chiedi({ modello: ECONOMICO, istruzioni: ISTRUZIONI, max: 3500, testo: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: "Trascrivi questa pagina." }] });
-          await registraSpesa("foto", r.usd);
+          await registraSpesa("foto", r.usd, 0, b.uid);
           const o = leggiJSON(r.text);
           ris = { testo: String(o.testo || "").slice(0, 20000), leggibile: o.leggibile !== false, nota: String(o.nota || "").slice(0, 160) };
         } catch (e) { console.error("foto", n, e.message, e.status || ""); }

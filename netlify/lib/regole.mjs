@@ -19,6 +19,9 @@ export const COSTOSO = "claude-sonnet-5-5";
 // Tetto di spesa giornaliero (dollari, perché Anthropic fattura in dollari). Dal pannello si può alzare solo per oggi.
 // Arrivati qui, la generazione si ferma fino a domani. Il limite mensile è quello impostato nella console Anthropic.
 export const TETTO_GIORNO = 3.0;
+// Tetto di ogni studente (dollari al giorno, dentro il tetto di tutti): così un solo codice non consuma il tetto
+// di tutti. L'extra del pannello alza anche questo. Deciso con Giovanni il 22 dicembre 2026.
+export const TETTO_STUDENTE_GIORNO = 1.5;
 
 // Ricerca web: argomenti per caricamento, ricerche e fonti per argomento.
 export const MAX_ARGOMENTI = 20; // il numero vero dipende dalle pagine: circa uno ogni 2-3 pagine
@@ -63,11 +66,23 @@ export function stimaPassaggio(passo, { caratteri = 0, ricerche = 0, cacheLetta 
 }
 export const EXTRA_MAX_GIORNO = 3; // dollari in più che il pannello può aggiungere in un giorno
 
-// Voce e ascolto dell'orale (OpenAI, con la chiave dell'utente; listino OpenAI, stime per minuto):
-//   gpt-4o-mini-tts circa 0,015 dollari al minuto di voce; gpt-4o-mini-transcribe 0,003 dollari al minuto.
+// Voce e ascolto dell'orale (OpenAI tramite AI Gateway di Netlify, pagati in crediti Netlify; vedi openai.mjs).
+// Stime per minuto: gpt-4o-mini-tts circa 0,015 dollari al minuto di voce; gpt-4o-mini-transcribe 0,003 dollari al minuto.
 // Si contano nello stesso tetto giornaliero dell'AI.
 export const VOCE_MODELLO = "gpt-4o-mini-tts";
 export const VOCE = "sage";
 export const TRASCRIZIONE_MODELLO = "gpt-4o-mini-transcribe";
 export const USD_VOCE_PER_CARATTERE = 0.015 / 900; // circa 900 caratteri di italiano parlato al minuto
-export const USD_TRASCRIZIONE_AL_SECONDO = 0.003 / 60;
+export const USD_TRASCRIZIONE_AL_SECONDO = 0.003 / 60; // solo per il controllo prima della chiamata
+
+// Costo vero della trascrizione, dai token che OpenAI dichiara nella risposta ("usage").
+// Listino gpt-4o-mini-transcribe, dollari per milione di token (developers.openai.com, dicembre 2026):
+//   audio in 3,00 · testo in 1,25 · testo out 5,00
+export const PREZZI_TRASCRIZIONE = { audio: 3.0, testo: 1.25, out: 5.0 };
+export function costoTrascrizione(u) {
+  if (!u || u.type !== "tokens") return null; // senza token si usa la stima a secondi
+  const d = u.input_token_details || {};
+  const testo = d.text_tokens || 0, audio = d.audio_tokens != null ? d.audio_tokens : Math.max(0, (u.input_tokens || 0) - testo);
+  const usd = (audio * PREZZI_TRASCRIZIONE.audio + testo * PREZZI_TRASCRIZIONE.testo + (u.output_tokens || 0) * PREZZI_TRASCRIZIONE.out) / 1e6;
+  return Math.round(usd * 1e6) / 1e6;
+}
