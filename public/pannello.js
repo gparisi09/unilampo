@@ -12,19 +12,66 @@ function chiama(extra) {
 function accesso(msg) {
   $('v').innerHTML = '<div class="card" style="margin-top:30px"><span class="lab">Pannello di UniLampo</span><h2 style="font-size:24px">Inserisci il PIN</h2>' +
     (msg ? '<div class="box tr"><span class="t">Attenzione</span>' + esc(msg) + '</div>' : '') +
-    '<div class="field"><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="current-password"></div><button class="btn" id="entra">Entra</button><span class="note">Dopo 8 tentativi sbagliati si blocca per un po\'.</span></div>';
+    '<div class="field"><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="current-password"></div><button class="btn" id="entra">Entra</button><span class="note">Dopo 8 tentativi sbagliati si blocca fino a domani.</span></div>';
   var i = $('pin'); i.focus();
   var vai = function () { PIN = i.value.trim(); if (!PIN) return; carica(); };
   $('entra').onclick = vai; i.onkeydown = function (e) { if (e.key === 'Enter') vai(); };
 }
 function errore(e) {
   if (e && e.error === 'pin') return 'PIN sbagliato.';
-  if (e && e.error === 'troppi') return 'Troppi tentativi sbagliati: riprova più tardi.';
+  if (e && e.error === 'troppi') return 'Troppi tentativi sbagliati: il pannello è bloccato fino a domani.';
   if (e && e.error === 'nopin') return 'Su Netlify manca la variabile UNILAMPO_PIN.';
   return 'Il pannello non risponde: controlla la connessione.';
 }
+// Novità del pannello, le più recenti in cima. A ogni modifica dell'app aggiungi un gruppo con la data di oggi:
+// dopo il PIN la pagina si apre da sola una volta su ogni telefono o computer, poi si riapre dal tasto "Novità".
+// vai: la scheda del pannello da mostrare ('spesa' o 'tester'); nota: la riga che compare in cima a quella scheda.
+// Senza vai la voce è "solo da sapere".
+var NOVITA = [
+  { data: '2026-12-22', voci: [
+    { t: 'Tetto per ogni studente: 1,50 $ al giorno', d: 'Un solo studente non può più consumare il tetto di tutti. Se lo raggiunge, riprende domani.', vai: 'spesa', nota: 'ogni studente ha anche un suo tetto di 1,50 $ al giorno, dentro questo. Se alzi il tetto di oggi, si alza anche il suo.' },
+    { t: 'Spese contate tutte', d: 'Con tante richieste insieme alcune spese si perdevano nel conto. Ora il totale di oggi è giusto.', vai: 'spesa', nota: 'ogni spesa è salvata da sola, quindi il totale di oggi è giusto anche con tante richieste insieme.' },
+    { t: 'Voce dell\'orale pagata sul consumo vero', d: 'La trascrizione si conta su quanto usa davvero, non su una stima.', vai: 'spesa', nota: 'nella riga "Voce e ascolto dell\'orale" la trascrizione si conta su quanto usa davvero.' },
+    { t: 'Tester: solo l\'inizio del codice', d: 'Il codice intero apre i dati dello studente: qui ne vedi solo i primi 5 caratteri.', vai: 'tester', nota: 'qui vedi solo i primi 5 caratteri del codice.' },
+    { t: 'Codici nuovi più sicuri', d: 'I nuovi studenti hanno un codice più difficile da indovinare. I vecchi funzionano ancora.', vai: 'tester', nota: 'i codici nuovi sono più lunghi e difficili da indovinare; quelli vecchi funzionano ancora.' },
+    { t: 'PIN del pannello protetto', d: 'Dopo 8 PIN sbagliati dallo stesso posto, o 50 in tutto, il pannello si blocca fino a domani, anche per te.' }
+  ] }
+];
+var ULTIMO = null, NOV_VISTE = false;
+function novitaDaVedere() {
+  if (NOV_VISTE || !NOVITA.length) return false;
+  var v = ''; try { v = localStorage.getItem('ul-novita') || ''; } catch (e) {}
+  return NOVITA[0].data > v;
+}
+function segnaViste() { NOV_VISTE = true; try { localStorage.setItem('ul-novita', NOVITA[0].data); } catch (e) {} }
+function mostraNovita() {
+  var h = '';
+  NOVITA.forEach(function (n, gi) {
+    h += '<div class="card"><span class="lab">Novità · ' + new Date(n.data + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) + '</span>' +
+      (gi === 0 ? '<h2 style="font-size:24px">Cosa è cambiato</h2>' : '') +
+      n.voci.map(function (v, vi) {
+        return '<div class="nov"><b>' + esc(v.t) + '</b><span class="d">' + esc(v.d) + '</span>' +
+          (v.vai ? '<button class="btn ghost small" data-nov="' + gi + '-' + vi + '" style="color:var(--blu)">' + (v.vai === 'tester' ? 'Vai ai tester' : 'Vai alla spesa di oggi') + ' →</button>' : '<span class="tag grey">Solo da sapere</span>') + '</div>';
+      }).join('') + '</div>';
+  });
+  $('v').innerHTML = h + '<button class="btn" id="nov-ok">Ho visto, vai al pannello</button>';
+  window.scrollTo(0, 0);
+  $('nov-ok').onclick = function () { segnaViste(); disegna(ULTIMO); window.scrollTo(0, 0); };
+  document.querySelectorAll('[data-nov]').forEach(function (b) {
+    b.onclick = function () { var k = b.dataset.nov.split('-'); segnaViste(); disegna(ULTIMO, NOVITA[+k[0]].voci[+k[1]]); };
+  });
+}
+// Dopo "Vai": la scheda giusta, con la riga della novità in cima e il bordo blu per qualche secondo.
+function evidenzia(v) {
+  var c = $('c-' + v.vai); if (!c) return;
+  c.insertAdjacentHTML('afterbegin', '<div class="nov-nota"><b>Novità:</b> ' + esc(v.nota) + '</div>');
+  c.insertAdjacentHTML('beforebegin', '<button class="back" id="nov-torna">← Torna alle novità</button>');
+  $('nov-torna').onclick = mostraNovita;
+  c.classList.add('evid'); $('nov-torna').scrollIntoView({ block: 'start' });
+  setTimeout(function () { c.classList.add('via'); }, 3500);
+}
 function carica(extra) {
-  return chiama(extra).then(function (d) { try { sessionStorage.setItem('ul-pin', PIN); } catch (e) {} disegna(d); return d; })
+  return chiama(extra).then(function (d) { try { sessionStorage.setItem('ul-pin', PIN); } catch (e) {} ULTIMO = d; if (novitaDaVedere()) mostraNovita(); else disegna(d); return d; })
     .catch(function (e) { if (e && (e.error === 'pin' || e.error === 'troppi' || e.error === 'nopin')) { try { sessionStorage.removeItem('ul-pin'); } catch (x) {} PIN = ''; accesso(errore(e)); } else if (e && e.error === 'nochiave') toast('Manca la chiave Anthropic su Netlify.'); else if (e && e.error === 'maxextra') toast('Oggi il tetto è già al massimo.'); else toast(errore(e)); });
 }
 var GRUPPI = [
@@ -58,10 +105,10 @@ function cardUso(u) {
     '<span class="note">Si conta da oggi in poi. Una persona = un codice: chi usa due telefoni con due codici conta due volte. Solo numeri, mai appunti o nomi.</span></div>';
   return h;
 }
-function disegna(d) {
+function disegna(d, evid) {
   var o = d.oggi || { usd: 0, voci: {} }, pct = Math.min(100, Math.round((o.usd / d.tetto) * 100)), h = '';
   h += cardUso(d.uso);
-  h += '<div class="card"><div class="flex"><div><span class="lab">Generatore AI</span><br><b style="font-size:19px">' + (d.accesa ? 'Acceso' : 'Spento') + '</b></div><span class="sw' + (d.accesa ? ' on' : '') + '"></span></div>' +
+  h += '<div class="card" id="c-spesa"><div class="flex"><div><span class="lab">Generatore AI</span><br><b style="font-size:19px">' + (d.accesa ? 'Acceso' : 'Spento') + '</b></div><span class="sw' + (d.accesa ? ' on' : '') + '"></span></div>' +
     '<button class="btn' + (d.accesa ? ' v' : '') + '" id="sw">' + (d.accesa ? 'Spegni il generatore' : 'Accendi il generatore') + '</button>' +
     '<span class="note">Spento: chi usa l\'app vede “in pausa”, ma dispense già pronte, test e ripasso funzionano.</span>' +
     '<div class="flex" style="margin-top:6px"><span class="lab">Oggi</span><b>' + dollari(o.usd) + ' di ' + dollari(d.tetto) + '</b></div><div class="bar"><i class="' + (pct >= 80 ? 'low' : '') + '" style="width:' + pct + '%"></i></div>' +
@@ -79,7 +126,7 @@ function disegna(d) {
     var gg = new Date(g.giorno + 'T12:00:00');
     return '<div class="' + (i === d.giorni.length - 1 ? 'oggi' : '') + '" title="' + dollari(g.usd) + '"><span>' + (g.usd ? dollari(g.usd) : '') + '</span><i style="height:' + Math.round((g.usd / max) * 70) + 'px"></i>' + gg.toLocaleDateString('it-IT', { weekday: 'short' }) + '</div>';
   }).join('') + '</div><span class="note">Totale settimana ' + dollari(tot) + '. Il limite mensile è quello impostato nella console Anthropic.</span></div>';
-  h += '<div class="card"><span class="lab">Tester · ' + d.tester.length + '</span>';
+  h += '<div class="card" id="c-tester"><span class="lab">Tester · ' + d.tester.length + '</span>';
   if (!d.tester.length) h += '<span class="note" style="font-size:14px">Ancora nessuno ha usato l\'app.</span>';
   d.tester.forEach(function (t) {
     var attiva = t.agg && Date.now() - t.agg < 3 * 864e5;
@@ -96,12 +143,14 @@ function disegna(d) {
     '<tr><td>Ricerca web</td><td>' + dollari(R.PREZZO_RICERCA) + ' a ricerca</td></tr>' +
     '<tr><td>Per ogni argomento</td><td>max ' + R.RICERCHE_PER_ARGOMENTO + ' ricerche, ' + R.MAX_FONTI_PER_ARGOMENTO + ' fonti</td></tr></table>' +
     '<span class="note">Ogni dispensa, ricerca e approfondimento si genera una volta e poi si riusa gratis. Prezzi in dollari: Anthropic fattura in dollari.</span></div>';
-  h += '<div class="row"><button class="btn ghost small" id="agg" style="color:var(--blu)">Aggiorna</button><button class="btn ghost small" id="esci" style="color:var(--kob)">Esci</button></div>';
+  h += '<div class="row"><button class="btn ghost small" id="agg" style="color:var(--blu)">Aggiorna</button><button class="btn ghost small" id="nov" style="color:var(--blu)">Novità</button><button class="btn ghost small" id="esci" style="color:var(--kob)">Esci</button></div>';
   $('v').innerHTML = h;
   document.querySelectorAll('[data-per]').forEach(function (b) { b.onclick = function () { PERIODO = +b.dataset.per; disegna(d); }; });
   $('sw').onclick = function () { this.disabled = true; carica({ azione: 'interruttore', accesa: !d.accesa }).then(function (x) { if (x) toast(x.accesa ? 'Generatore acceso' : 'Generatore spento'); }); };
   $('agg').onclick = function () { carica(); };
+  $('nov').onclick = mostraNovita;
   var piu = $('piu'); if (piu) piu.onclick = function () { piu.disabled = true; carica({ azione: 'tetto+' }).then(function (x) { if (x) toast('Tetto di oggi: ' + dollari(x.tetto)); }); };
   $('esci').onclick = function () { try { sessionStorage.removeItem('ul-pin'); } catch (e) {} PIN = ''; accesso(); };
+  if (evid) evidenzia(evid);
 }
 if (PIN) carica(); else accesso();
